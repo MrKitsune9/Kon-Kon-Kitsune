@@ -78,10 +78,14 @@ sudo apt install build-essential libsdl2-dev
 make -f Makefile.host run
 ```
 
-**Windows:** instale o [MSYS2](https://www.msys2.org/), abra o terminal "MSYS2 MINGW64" e rode
-`pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2 make`, depois:
+**Windows:** instale o [MSYS2](https://www.msys2.org/) e abra o terminal "MSYS2 MINGW64" (`pacman -S mingw-w64-x86_64-gcc`).
+Baixe o pacote **SDL2-devel-2.30.9-mingw.tar.gz** nas [releases do SDL](https://github.com/libsdl-org/SDL/releases/tag/release-2.30.9)
+(use o SDL2 oficial: o `mingw-w64-x86_64-SDL2` do MSYS2 agora é uma camada sobre o SDL3 e pede `SDL3.dll`).
+Depois de extrair, na pasta do projeto:
 ```
-gcc -O2 -o KonKonKitsune.exe main_sdl.c kitsune_core.c $(sdl2-config --cflags --libs) -lm
+S=/caminho/para/SDL2-2.30.9/x86_64-w64-mingw32
+gcc -O2 -I$S/include -I$S/include/SDL2 -o KonKonKitsune.exe main_sdl.c kitsune_core.c -L$S/lib -lmingw32 -lSDL2main -lSDL2 -mwindows -lm
+cp $S/bin/SDL2.dll .
 ```
 
 **Android:** `./android/build_apk.sh` (precisa de JDK 17 e do Android SDK/NDK; no GitHub Actions

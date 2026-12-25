@@ -50,14 +50,18 @@ jobs:
           update: true
           install: >-
             mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-SDL2
             zip
+            curl
+      # SDL2 oficial (não o do MSYS2, que hoje é uma camada em cima do SDL3 e exige SDL3.dll)
       - run: |
+          curl -fsSL -o sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.tar.gz
+          tar xzf sdl2.tgz
           mkdir -p dist/Kon-Kon-Kitsune-windows
+          S=SDL2-2.30.9/x86_64-w64-mingw32
           windres windows/icon.rc -O coff -o windows/icon.o
-          gcc -O2 -Wall -Wextra -static-libgcc -o dist/Kon-Kon-Kitsune-windows/KonKonKitsune.exe \
-              main_sdl.c kitsune_core.c windows/icon.o $(sdl2-config --cflags --libs) -lm
-          cp /mingw64/bin/SDL2.dll dist/Kon-Kon-Kitsune-windows/
+          gcc -O2 -Wall -Wextra -static-libgcc -I$S/include -I$S/include/SDL2 -o dist/Kon-Kon-Kitsune-windows/KonKonKitsune.exe \
+              main_sdl.c kitsune_core.c windows/icon.o -L$S/lib -lmingw32 -lSDL2main -lSDL2 -mwindows -lm
+          cp $S/bin/SDL2.dll dist/Kon-Kon-Kitsune-windows/
           cp README.md LICENSE dist/Kon-Kon-Kitsune-windows/
           cd dist && zip -r Kon-Kon-Kitsune-windows.zip Kon-Kon-Kitsune-windows
       - uses: actions/upload-artifact@v4
