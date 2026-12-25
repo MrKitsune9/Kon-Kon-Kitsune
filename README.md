@@ -104,3 +104,5 @@ Se algo falhar, o primeiro suspeito é o SDL2 do PS4 (criação do renderer, áu
 
 Raposas, músicas e código: Mr.Kitsune9. Inspirado no clima dos memes de bichinhos
 voadores, sem usar nenhum personagem, arte ou música deles.
+Publicado aqui por causa da popularidade no X
+Cuidado: Pode dar ataque de fofura e ter um virus de nove caudas por ai (zoeira >w< )
