@@ -1,0 +1,12 @@
+build/
+dist/
+*.o
+*.ppm
+test_host
+kitsune-fly-pc
+audio.wav
+out/
+*.pkg
+*.gp4
+*.oelf
+*.self

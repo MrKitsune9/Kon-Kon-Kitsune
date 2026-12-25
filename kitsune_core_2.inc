@@ -1,0 +1,999 @@
+/*
+ * Kon-Kon Kitsune - parte 2 do núcleo (vida do cenário, minigame e desenho).
+ * Este arquivo é incluído no fim de kitsune_core.c (é a mesma unidade de
+ * compilação; foi separado só para ficar de um tamanho mais fácil de editar).
+ * Não compile este arquivo sozinho.
+ */
+/* ------------------------------------------------------------------ */
+/* Vida do cenário: vagalumes amigos, estrela cadente, planetas        */
+/* ------------------------------------------------------------------ */
+static void planet_new(int first)
+{
+    G.planet.r = 7.f + rndf() * 9.f;
+    G.planet.x = KF_W + G.planet.r * 2.f + (first ? rndf() * KF_W : rndf() * 60.f);
+    G.planet.y = 12.f + rndf() * 52.f;
+    G.planet.pal = (int)(rnd() % 3u);
+    G.planet.ring = (rnd() % 3u) == 0;
+}
+
+static void life_update(float dt)
+{
+    /* vagalumes (fogo-fátuo amigo): seguem a raposa com mola, sempre um pouco atrasados */
+    float fx0 = (float)fox_x() + 18.f;
+    float fy0 = (G.gs ? G.gy : trail_y(FOX_X + 10) - 15.f) + 11.f;
+    const float damp = expf(-4.f * dt);
+    for (int i = 0; i < NWISP; i++) {
+        Wisp *w = &G.wi[i];
+        float tx = fx0 + cosf(G.t * (1.3f + 0.25f * i) + i * 2.1f) * (20.f + 4.f * i);
+        float ty = fy0 + sinf(G.t * (1.7f + 0.2f * i) + i * 2.1f) * (13.f + 3.f * i) - 6.f;
+        w->vx += (tx - w->x) * 9.f * dt; w->vy += (ty - w->y) * 9.f * dt;
+        w->vx *= damp; w->vy *= damp;
+        w->x += w->vx * dt; w->y += w->vy * dt;
+    }
+
+    /* estrela cadente de vez em quando */
+    G.shoot_t -= dt;
+    if (!G.shoot.on && G.shoot_t <= 0.f) {
+        G.shoot.on = 1;
+        G.shoot.x = KF_W * (0.45f + 0.6f * rndf()); G.shoot.y = 4.f + rndf() * 40.f;
+        G.shoot.vx = -(150.f + 80.f * rndf()); G.shoot.vy = 40.f + 30.f * rndf();
+        G.shoot.life = 1.2f;
+        G.shoot_t = 3.f + 6.f * rndf();
+    }
+    if (G.shoot.on) {
+        G.shoot.x += G.shoot.vx * dt; G.shoot.y += G.shoot.vy * dt; G.shoot.life -= dt;
+        if (G.shoot.life <= 0.f || G.shoot.x < -30.f) G.shoot.on = 0;
+    }
+
+    /* planeta passando devagar lá no fundo */
+    G.planet.x -= (4.f + G.planet.r * 0.35f) * dt * G.vis;
+    if (G.planet.x < -G.planet.r * 3.f) planet_new(0);
+
+    /* linhas de velocidade */
+    for (int i = 0; i < NSL; i++) {
+        SLine *l = &G.sl[i];
+        l->x -= l->spd * dt * G.vis;
+        if (l->x < -l->len) {
+            l->x = KF_W + rndf() * 80.f; l->y = 14.f + rndf() * (KF_H - 28.f);
+            l->len = 8.f + rndf() * 22.f; l->spd = 220.f + 160.f * rndf();
+        }
+    }
+
+    /* faíscas */
+    for (int i = 0; i < NFX; i++) {
+        Fx *p = &G.fx[i];
+        if (p->life <= 0.f) continue;
+        p->life -= dt;
+        p->x += p->vx * dt; p->y += p->vy * dt;
+        p->vy += 40.f * dt; p->vx -= 40.f * dt;
+    }
+}
+
+void kf_init(void)
+{
+    memset(&G, 0, sizeof G);
+    memset(&A, 0, sizeof A);
+    A.noise = 0x1234567u;
+    G.rng = 0x9E3779B9u;
+    G.pending = -1;
+    G.dif = 1;
+
+    for (int i = 0; i < NSTARS; i++) {
+        Star *s = &G.stars[i];
+        s->layer = i % 3;
+        s->x = rndf() * KF_W;
+        s->y = rndf() * KF_H;
+        s->speed = (s->layer == 0) ? 12.f : (s->layer == 1) ? 35.f : 95.f;
+        s->phase = rndf() * 6.28f;
+    }
+    G.vis = 1.f; G.wmul = 1.f; G.shoot_t = 2.f;
+    planet_new(1);
+    for (int i = 0; i < NSL; i++) {
+        G.sl[i].x = rndf() * KF_W; G.sl[i].y = 14.f + rndf() * (KF_H - 28.f);
+        G.sl[i].len = 8.f + rndf() * 22.f; G.sl[i].spd = 220.f + 160.f * rndf();
+    }
+    for (int i = 0; i < NWISP; i++) { G.wi[i].x = FOX_X + 10.f * i; G.wi[i].y = 60.f; }
+    apply_style(0);
+}
+
+int kf_style_count(void) { return NSTYLES; }
+void kf_set_style(int i) { G.pending = ((i % NSTYLES) + NSTYLES) % NSTYLES; }
+void kf_next_style(void) { kf_set_style((G.pending >= 0 ? G.pending : G.style) + 1); }
+void kf_prev_style(void) { kf_set_style((G.pending >= 0 ? G.pending : G.style) - 1); }
+void kf_toggle_pause(void) { G.paused = !G.paused; }
+void kf_toggle_credits(void) { G.credits = !G.credits; }
+int kf_is_paused(void) { return G.paused; }
+
+/* minigame: os pedidos só viram ação dentro de kf_update (que roda com o áudio travado) */
+void kf_toggle_game(void) { G.p_game = 1; }
+int kf_in_game(void) { return G.gs != GS_OFF; }
+void kf_set_input(float dx, float dy) { G.ix = dx; G.iy = dy; }
+void kf_game_action(void) { G.p_act = 1; }
+int kf_difficulty_step(int dir)     /* só vale na tela de título e no fim de jogo; devolve 1 se usou o botão */
+{
+    if (G.gs != GS_TITLE && G.gs != GS_OVER) return 0;
+    G.dif = (G.dif + (dir > 0 ? 1 : 2)) % 3;
+    sfx(5);
+    return 1;
+}
+int kf_difficulty(void) { return G.dif; }
+void kf_get_bests(int out[3]) { for (int i = 0; i < 3; i++) out[i] = G.bests[i]; }
+void kf_set_bests(const int in[3]) { for (int i = 0; i < 3; i++) G.bests[i] = in[i] > 0 ? in[i] : 0; }
+int kf_game_score(void) { return game_score(); }
+
+void kf_game_info(int *score, int *lives, int *level, int *orbs)
+{
+    *score = game_score(); *lives = G.lives; *level = G.level; *orbs = G.orbs;
+}
+
+#ifdef KF_TEST
+void kf_test_set_game(int lives, int orbs)
+{
+    if (lives >= 0) G.lives = lives;
+    if (orbs >= 0) G.orbs = orbs;
+}
+
+void kf_test_items(void)
+{
+    memset(G.ob, 0, sizeof G.ob);
+    for (int k = 0; k < 5; k++) {
+        Obj *o = obj_new();
+        if (!o) break;
+        o->kind = K_SHIELD + k; o->x = 118.f + 24.f * (float)k; o->y = 44.f + 14.f * (float)(k & 1);
+        o->vx = 0.f; o->r = 5.f; o->ph = 0.7f * (float)k;
+    }
+    G.sh_t = 15.f; G.mg_t = 5.f; G.x2_t = 6.f; G.sl_t = 3.f;
+}
+
+int kf_test_powers(void)
+{
+    return (G.sh_t > 0.f) + (G.mg_t > 0.f) + (G.x2_t > 0.f) + (G.sl_t > 0.f);
+}
+#endif
+
+void kf_update(float dt)
+{
+    if (G.pending >= 0) { apply_style(G.pending); G.pending = -1; }
+    if (G.p_game) { G.p_game = 0; game_toggle(); }
+    if (G.p_act) {
+        G.p_act = 0;
+        if (!G.paused && (G.gs == GS_TITLE || G.gs == GS_OVER)) game_start();
+    }
+    if (G.paused) return;
+    if (dt > 0.05f) dt = 0.05f;
+    G.t += dt;
+    if (G.banner > 0.f) G.banner -= dt;
+
+    /* câmera lenta suaviza o ritmo do mundo; a velocidade visual acompanha o fator do jogo */
+    {
+        float tw = (G.gs == GS_PLAY && G.sl_t > 0.f) ? 0.55f : 1.f;
+        G.wmul += (tw - G.wmul) * (1.f - expf(-6.f * dt));
+    }
+    if (G.gs) game_update(dt);
+    {
+        float tv = (G.gs == GS_PLAY) ? game_factor() * G.wmul : 1.f;
+        G.vis += (tv - G.vis) * (1.f - expf(-3.f * dt));
+    }
+    G.tp += dt * 70.f * G.vis;
+    if (G.happy > 0.f) G.happy -= dt;
+    if (G.hurt > 0.f) G.hurt -= dt;
+
+    for (int i = 0; i < NSTARS; i++) {
+        Star *s = &G.stars[i];
+        s->x -= s->speed * dt * G.vis;
+        s->y += s->vy * dt;
+        if (s->x < -4.f) { s->x += KF_W + 4; s->y = rndf() * KF_H; }
+        if (s->y < -4.f) s->y += KF_H + 8;
+        if (s->y > KF_H + 4.f) s->y -= KF_H + 8;
+    }
+
+    for (int i = 0; i < NSPARK; i++) {
+        Spark *p = &G.sp[i];
+        if (p->life > 0.f) { p->life -= dt; p->x -= 70.f * dt * G.vis; }
+    }
+    G.spark_acc += dt * 16.f * G.vis;
+    while (G.spark_acc >= 1.f) {
+        G.spark_acc -= 1.f;
+        for (int i = 0; i < NSPARK; i++) {
+            if (G.sp[i].life <= 0.f) {
+                float x = rndf() * (fox_x() + 8);
+                G.sp[i].x = x;
+                G.sp[i].y = trail_y(x) + (rndf() - 0.5f) * 30.f;
+                G.sp[i].maxlife = 0.5f + rndf() * 0.8f;
+                G.sp[i].life = G.sp[i].maxlife;
+                break;
+            }
+        }
+    }
+
+    life_update(dt);
+}
+
+/* ------------------------------------------------------------------ */
+/* Desenho                                                            */
+/* ------------------------------------------------------------------ */
+static void draw_sky_body(uint32_t *fb)
+{
+    switch (ST->sky) {
+    case SKY_CRESCENT:
+        for (int y = 8; y < 40; y++)
+            for (int x = 180; x < 222; x++) {
+                float d1 = hypotf(x - 200.f, y - 22.f), d2 = hypotf(x - 204.f, y - 19.f);
+                if (d1 <= 9.f && d2 > 8.f) put(fb, x, y, RGB(255, 244, 200));
+            }
+        break;
+    case SKY_SUNSET: /* sol grande se pondo */
+        for (int y = 76; y < KF_H; y++)
+            for (int x = 160; x < 215; x++) {
+                float d = hypotf(x - 188.f, y - 100.f);
+                if (d <= 20.f) put(fb, x, y, lerp_c(RGB(255, 236, 120), RGB(255, 96, 56), (y - 80) / 40.f));
+                else if (d <= 28.f) blend(fb, x, y, RGB(255, 140, 60), 0.18f * (28.f - d) / 8.f);
+            }
+        break;
+    case SKY_MOON_PINK:
+        for (int y = 10; y < 44; y++)
+            for (int x = 178; x < 220; x++) {
+                float d = hypotf(x - 198.f, y - 27.f);
+                if (d <= 11.f) put(fb, x, y, RGB(255, 228, 238));
+                else if (d <= 18.f) blend(fb, x, y, RGB(255, 200, 225), 0.2f * (18.f - d) / 7.f);
+            }
+        put(fb, 195, 24, RGB(238, 196, 214)); put(fb, 196, 24, RGB(238, 196, 214));
+        put(fb, 201, 29, RGB(238, 196, 214)); put(fb, 200, 31, RGB(238, 196, 214));
+        put(fb, 194, 30, RGB(238, 196, 214));
+        break;
+    case SKY_SYNTH_SUN: {
+        const int cx = 120, cy = 80;
+        for (int y = cy - 24; y < HORIZON; y++)
+            for (int x = cx - 26; x < cx + 26; x++) {
+                if (hypotf(x - (float)cx, y - (float)cy) > 23.f) continue;
+                int below = y - (cy - 4);
+                if (below > 0 && (below % 7) < below / 4) continue; /* listras */
+                put(fb, x, y, lerp_c(RGB(255, 240, 110), RGB(255, 50, 170), (y - (cy - 23)) / 46.f));
+            }
+        break;
+    }
+    case SKY_MOON_BLUE:
+        for (int y = 4; y < 60; y++)
+            for (int x = 164; x < 228; x++) {
+                float d = hypotf(x - 196.f, y - 30.f);
+                if (d <= 13.f) put(fb, x, y, RGB(224, 240, 255));
+                else if (d <= 26.f) { float k = (26.f - d) / 13.f; blend(fb, x, y, RGB(120, 170, 255), 0.22f * k * k); }
+            }
+        put(fb, 192, 27, RGB(196, 216, 240)); put(fb, 193, 27, RGB(196, 216, 240));
+        put(fb, 199, 33, RGB(196, 216, 240)); put(fb, 198, 35, RGB(196, 216, 240));
+        break;
+    case SKY_MOON_GOLD:
+        for (int y = 6; y < 50; y++)
+            for (int x = 172; x < 220; x++) {
+                float d = hypotf(x - 196.f, y - 28.f);
+                if (d <= 12.f) put(fb, x, y, RGB(255, 224, 142));
+                else if (d <= 20.f) blend(fb, x, y, RGB(255, 200, 100), 0.2f * (20.f - d) / 8.f);
+            }
+        break;
+    }
+}
+
+static void draw_background(uint32_t *fb)
+{
+    for (int y = 0; y < KF_H; y++) {
+        float k = (float)y / KF_H;
+        uint32_t c = lerp_c(ST->sky_top, ST->sky_bot, k * sqrtf(k));
+        for (int x = 0; x < KF_W; x++) fb[y * KF_W + x] = c;
+    }
+    draw_sky_body(fb);
+}
+
+static void draw_particles(uint32_t *fb)
+{
+    for (int i = 0; i < NSTARS; i++) {
+        Star *s = &G.stars[i];
+        int x = (int)s->x, y = (int)s->y;
+
+        if (ST->bg == BG_GRID && y >= HORIZON - 2) continue;
+        if (ST->bg == BG_EMBERS && s->layer == 0 && y > 70) continue;
+
+        int is_star = (ST->bg == BG_STARS || ST->bg == BG_GRID || s->layer == 0);
+        if (is_star) {
+            if (s->layer == 0) {
+                int b = 70 + (int)(50 * sinf(G.t * 2.5f + s->phase));
+                put(fb, x, y, RGB(b, b, b + 30));
+            } else if (s->layer == 1) {
+                put(fb, x, y, RGB(190, 200, 235));
+            } else {
+                for (int k = 0; k < 4; k++) blend(fb, x + k, y, RGB(255, 255, 255), 1.f - k * 0.27f);
+            }
+            continue;
+        }
+
+        switch (ST->bg) {
+        case BG_PETALS: { /* pétalas girando devagar */
+            int sx = x + (int)(sinf(G.t * 2.f + s->phase) * 2.f);
+            uint32_t c = s->layer == 1 ? RGB(255, 170, 200) : RGB(255, 206, 224);
+            put(fb, sx, y, c);
+            put(fb, sx + 1, y, c);
+            if (s->layer == 2) put(fb, sx, y + 1, RGB(255, 140, 180));
+            break;
+        }
+        case BG_EMBERS: { /* brasas subindo */
+            float a = 0.55f + 0.45f * sinf(G.t * 12.f + s->phase);
+            uint32_t c = s->layer == 1 ? RGB(255, 150, 50) : RGB(255, 220, 110);
+            blend(fb, x, y, c, a);
+            if (s->layer == 2) blend(fb, x, y + 1, RGB(255, 100, 40), a * 0.6f);
+            break;
+        }
+        case BG_SPIRITS: { /* chamas-fantasma azuis (kitsunebi) */
+            float a = 0.35f + 0.4f * sinf(G.t * 2.f + s->phase);
+            uint32_t c = RGB(150, 210, 255);
+            blend(fb, x, y, c, a);
+            blend(fb, x + 1, y, c, a * 0.6f);
+            blend(fb, x, y + 1, c, a * 0.6f);
+            blend(fb, x + 1, y + 1, c, a * 0.3f);
+            break;
+        }
+        default: break;
+        }
+    }
+}
+
+static void draw_grid(uint32_t *fb)
+{
+    const uint32_t line = RGB(255, 70, 200);
+    for (int y = HORIZON; y < KF_H; y++)
+        for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(20, 4, 48), 0.78f);
+
+    float ph = fmodf(G.t * 0.9f, 1.f);
+    for (int k = 0; k < 10; k++) {
+        float z = (k + ph) / 10.f;
+        int y = HORIZON + (int)(z * z * (KF_H - HORIZON));
+        for (int x = 0; x < KF_W; x++) blend(fb, x, y, line, 0.35f + 0.5f * z);
+    }
+    for (int i = -14; i <= 14; i++)
+        for (int y = HORIZON + 1; y < KF_H; y++) {
+            int x = KF_W / 2 + (int)(i * (y - HORIZON) * 0.62f);
+            blend(fb, x, y, line, 0.28f + 0.3f * (y - HORIZON) / (float)(KF_H - HORIZON));
+        }
+    for (int x = 0; x < KF_W; x++) blend(fb, x, HORIZON, RGB(255, 140, 230), 0.9f);
+}
+
+static void draw_trail(uint32_t *fb)
+{
+    const uint32_t *pal = ST->trail;
+    const int xend = fox_x() + 12;
+
+    switch (ST->trail_kind) {
+    case TR_RIBBON: {
+        const int BH = 2, NB = 6;
+        for (int x = 0; x < xend; x++) {
+            float top = trail_y((float)x) - (NB * BH) / 2.f;
+            float fade = x / 50.f;
+            if (fade > 1.f) fade = 1.f;
+            float shimmer = 0.9f + 0.1f * sinf(x * 0.3f - G.t * 10.f);
+            for (int b = 0; b < NB; b++)
+                for (int d = 0; d < BH; d++)
+                    blend(fb, x, (int)(top + b * BH + d), pal[b], fade * shimmer);
+        }
+        break;
+    }
+    case TR_FLAME: { /* chama que cintila e vai engrossando perto da raposa */
+        static const int8_t idx[8] = { 4, 2, 1, 0, 0, 1, 2, 4 };
+        for (int x = 0; x < xend; x++) {
+            float taper = 0.35f + 0.65f * x / (float)xend;
+            float fade = x / 40.f;
+            if (fade > 1.f) fade = 1.f;
+            float ty = trail_y((float)x);
+            for (int b = 0; b < 8; b++) {
+                int j = (int)(hash2(x / 2, (int)(G.t * 24) + b) & 1);
+                float a = fade * ((b == 3 || b == 4) ? 1.f : taper);
+                for (int d = 0; d < 2; d++)
+                    blend(fb, x, (int)(ty - 8 + b * 2 + d) + j, pal[idx[b]], a);
+            }
+        }
+        break;
+    }
+    case TR_TWIN: { /* duas fitas que se enroscam */
+        for (int x = 0; x < xend; x++) {
+            float amp = 5.f * fminf(1.f, (xend - x) / 30.f);
+            float s = sinf((x + G.tp) * 0.14f) * amp;
+            float fade = fminf(1.f, x / 50.f);
+            float ty = trail_y((float)x);
+            for (int r = 0; r < 2; r++) {
+                float cy = ty + (r ? -s : s);
+                for (int b = 0; b < 3; b++)
+                    for (int d = 0; d < 2; d++)
+                        blend(fb, x, (int)(cy - 3 + b * 2 + d), pal[r * 3 + b], fade * 0.95f);
+            }
+        }
+        break;
+    }
+    case TR_BEADS: { /* orbes de fogo-fantasma */
+        for (int x = 0; x < xend; x++)
+            blend(fb, x, (int)trail_y((float)x), pal[2], 0.3f * fminf(1.f, x / 60.f));
+        float scroll = fmodf(G.tp, 14.f);
+        for (int j = 0;; j++) {
+            float xs = xend - scroll - j * 14.f;
+            if (xs < 0.f) break;
+            float ys = trail_y(xs);
+            float fade = fminf(1.f, xs / 60.f);
+            uint32_t c = pal[j % 6];
+            for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    if (dx * dx + dy * dy <= 5)
+                        blend(fb, (int)xs + dx, (int)ys + dy, c, fade * (dx == 0 && dy == 0 ? 1.f : 0.8f));
+            blend(fb, (int)xs, (int)ys, RGB(255, 255, 255), fade);
+        }
+        break;
+    }
+    case TR_PETALS: { /* chuva de pétalas de sakura que balançam */
+        for (int x = 0; x < xend; x++)
+            blend(fb, x, (int)trail_y((float)x), pal[3], 0.3f * fminf(1.f, x / 40.f));
+        const float sp = 2.5f;
+        const int f = (int)(G.tp / sp);
+        const float scroll = G.tp - f * sp;
+        for (int j = 0;; j++) {
+            float xs = xend - scroll - j * sp;
+            if (xs < 0.f) break;
+            int id = j - f;
+            uint32_t h = hash2(id, 17);
+            float fade = fminf(1.f, xs / 40.f);
+            float spread = 4.f + 9.f * (1.f - xs / (float)xend);
+            float off = ((float)(h % 2001u) / 1000.f - 1.f) * spread;
+            float ys = trail_y(xs) + off + sinf(G.t * 5.f + id * 1.7f) * 2.f;
+            float xx = xs + sinf(G.t * 3.f + id) * 1.5f;
+            uint32_t c = pal[(h >> 8) % 6u];
+            int ix = (int)xx, iy = (int)ys;
+            blend(fb, ix, iy, c, fade);
+            if ((h >> 16) & 1u) { blend(fb, ix + 1, iy, c, fade); blend(fb, ix, iy + 1, c, fade); blend(fb, ix + 1, iy - 1, c, fade * 0.7f); }
+            else                { blend(fb, ix + 1, iy + 1, c, fade); blend(fb, ix, iy + 1, c, fade); blend(fb, ix - 1, iy, c, fade * 0.7f); }
+        }
+        break;
+    }
+    case TR_AURORA: { /* cortina de aurora com poeira de estrelas */
+        for (int x = 0; x < xend; x++) {
+            float fade = fminf(1.f, x / 40.f);
+            float ty = trail_y((float)x) + 3.f * sinf(x * 0.05f + G.t * 1.3f);
+            float hue = (0.5f + 0.5f * sinf(x * 0.035f + G.tp * 0.01f)) * 4.99f;
+            for (int dy = -9; dy <= 9; dy++) {
+                float k = 1.f - fabsf((float)dy) / 9.5f;
+                float a = sqrtf(k) * fade * (0.6f + 0.4f * sinf(x * 0.45f + G.tp * 0.12f + dy * 0.15f));
+                float hh = clampf(hue + dy * 0.05f, 0.f, 4.99f);
+                int i0 = (int)hh;
+                uint32_t c = lerp_c(pal[i0], pal[i0 + 1], hh - i0);
+                blend(fb, x, (int)(ty + dy), c, a);
+            }
+            uint32_t u = hash2(x + (int)G.tp, 91);
+            if (u % 47u == 0) {
+                int dy = (int)((u >> 8) % 27u) - 13;
+                float tw = 0.5f + 0.5f * sinf(G.t * 8.f + (float)(u & 255u));
+                int sx = x, sy = (int)ty + dy;
+                blend(fb, sx, sy, RGB(255, 255, 255), fade * tw);
+                blend(fb, sx - 1, sy, RGB(255, 255, 255), fade * tw * 0.4f);
+                blend(fb, sx + 1, sy, RGB(255, 255, 255), fade * tw * 0.4f);
+                blend(fb, sx, sy - 1, RGB(255, 255, 255), fade * tw * 0.4f);
+                blend(fb, sx, sy + 1, RGB(255, 255, 255), fade * tw * 0.4f);
+            }
+        }
+        break;
+    }
+    case TR_STRIPES: { /* listras synthwave tracejadas, com linhas de varredura */
+        const int NB = 6;
+        for (int x = 0; x < xend; x++) {
+            float fade = fminf(1.f, x / 50.f);
+            float ty = trail_y((float)x);
+            for (int b = 0; b < NB; b++) {
+                if (((x + (int)G.tp + b * 7) % 30) >= 22) continue;
+                for (int d = 0; d < 2; d++)
+                    blend(fb, x, (int)(ty - 9.f + b * 3 + d), pal[b], fade * 0.95f);
+            }
+        }
+        break;
+    }
+    case TR_SHIDE: { /* fita de papel shide em ziguezague, vermelha e branca */
+        const float amp = 5.5f;
+        for (int x = 0; x < xend; x++) {
+            float fade = fminf(1.f, x / 50.f);
+            float ty = trail_y((float)x);
+            int ya = 0, yb = 0;
+            for (int q = 0; q < 2; q++) {
+                int xi = x + q + (int)G.tp;
+                int seg = xi / 6;
+                float ph = (xi % 6) / 5.f;
+                float y = ty + (((seg & 1) ? ph : 1.f - ph) * 2.f - 1.f) * amp;
+                if (q == 0) ya = (int)y; else yb = (int)y;
+            }
+            int lo = ya < yb ? ya : yb, hi = ya < yb ? yb : ya;
+            int seg0 = (x + (int)G.tp) / 6;
+            uint32_t c = (seg0 & 1) ? pal[1] : pal[0];
+            for (int yy = lo - 1; yy <= hi + 3; yy++)
+                blend(fb, x, yy, yy >= hi + 3 ? pal[2] : c, fade);
+        }
+        break;
+    }
+    }
+}
+
+static void draw_sparks(uint32_t *fb)
+{
+    for (int i = 0; i < NSPARK; i++) {
+        Spark *p = &G.sp[i];
+        if (p->life <= 0.f) continue;
+        float f = p->life / p->maxlife;
+        int x = (int)p->x, y = (int)p->y;
+        uint32_t c = ST->trail[0];
+        c = lerp_c(c, RGB(255, 255, 255), 0.6f);
+        blend(fb, x, y, c, f + 0.2f);
+        if (f > 0.5f) {
+            blend(fb, x - 1, y, c, f);
+            blend(fb, x + 1, y, c, f);
+            blend(fb, x, y - 1, c, f);
+            blend(fb, x, y + 1, c, f);
+        }
+    }
+}
+
+static void draw_ring(uint32_t *fb, float cx, float cy, float rx, float ry, uint32_t c, float al)
+{
+    int n = (int)(6.2832f * (rx > ry ? rx : ry) * 1.2f) + 8;
+    for (int i = 0; i < n; i++) {
+        float a = 6.2832f * (float)i / (float)n;
+        blend(fb, (int)lroundf(cx + cosf(a) * rx), (int)lroundf(cy + sinf(a) * ry), c, al);
+    }
+}
+
+/* ícones 7x7 dos itens: X cor do item, o versão clara, W branco, R vermelho, B azul */
+static const char *PU_IMG[5][7] = {
+    { "XXXXXXX", "XoooooX", "XoooooX", "XoooooX", ".XoooX.", "..XoX..", "...X..." },    /* escudo */
+    { "WW...WW", "RR...RR", "RR...RR", "RR...RR", "RRR.RRR", ".RRRRR.", "..RRR.." },    /* ímã */
+    { 0 },                                                                              /* x2 (texto) */
+    { "XXXXXXX", ".XoooX.", "..XoX..", "...o...", "..XoX..", ".XoooX.", "XXXXXXX" },    /* ampulheta */
+    { "...X...", "..XX...", ".XXoX..", ".XooXX.", "XXooXX.", "XoooXX.", ".XXXX.." },    /* fogo-fátuo */
+};
+
+static void draw_pu_icon(uint32_t *fb, int x, int y, int kind, float pulse)
+{
+    const uint32_t col = PU_COL[kind - K_SHIELD];
+    const uint32_t lt = lerp_c(col, RGB(255, 255, 255), 0.55f);
+    for (int j = 0; j < 9; j++)
+        for (int i = 0; i < 9; i++) {
+            if ((i == 0 || i == 8) && (j == 0 || j == 8)) continue;
+            int edge = (i == 0 || i == 8 || j == 0 || j == 8);
+            if (edge) blend(fb, x + i, y + j, col, 0.55f + 0.4f * pulse);
+            else blend(fb, x + i, y + j, RGB(10, 8, 30), 0.78f);
+        }
+    if (kind == K_X2) { draw_text(fb, x + 1, y + 2, 1, col, "X2"); return; }
+    for (int j = 0; j < 7; j++)
+        for (int i = 0; i < 7; i++) {
+            char ch = PU_IMG[kind - K_SHIELD][j][i];
+            if (ch == 'X') put(fb, x + 1 + i, y + 1 + j, col);
+            else if (ch == 'o') put(fb, x + 1 + i, y + 1 + j, lt);
+            else if (ch == 'W') put(fb, x + 1 + i, y + 1 + j, RGB(255, 255, 255));
+            else if (ch == 'R') put(fb, x + 1 + i, y + 1 + j, RGB(255, 90, 110));
+            else if (ch == 'B') put(fb, x + 1 + i, y + 1 + j, RGB(120, 170, 255));
+        }
+}
+
+static void draw_item(uint32_t *fb, const Obj *o)
+{
+    float pulse = 0.5f + 0.5f * sinf(G.t * 6.f + o->ph);
+    float bob = sinf(G.t * 4.f + o->ph) * 1.2f;
+    int x = (int)o->x, y = (int)(o->y + bob);
+    draw_ring(fb, (float)x, (float)y, 7.f + pulse * 1.5f, 7.f + pulse * 1.5f, PU_COL[o->kind - K_SHIELD], 0.35f);
+    draw_pu_icon(fb, x - 4, y - 4, o->kind, pulse);
+}
+
+/* auras dos itens ativos, desenhadas atrás da raposa */
+static void draw_auras(uint32_t *fb, int fx, int fy)
+{
+    const float cx = (float)fx + 18.f, cy = (float)fy + 12.f;
+    if (G.mg_t > 0.f) {
+        for (int k = 0; k < 2; k++) {
+            float ph = fmodf(G.t * 1.6f + k * 0.5f, 1.f);
+            float r = 8.f + ph * 44.f;
+            draw_ring(fb, cx, cy, r, r * 0.75f, PU_COL[1], (1.f - ph) * 0.55f);
+        }
+    }
+    if (G.x2_t > 0.f) {
+        for (int k = 0; k < 4; k++) {
+            float a = G.t * 3.f + k * 1.5708f;
+            int x = (int)(cx + cosf(a) * 24.f), y = (int)(cy + sinf(a) * 16.f);
+            float tw = 0.5f + 0.5f * sinf(G.t * 14.f + k * 1.7f);
+            put(fb, x, y, RGB(255, 236, 140));
+            blend(fb, x - 1, y, PU_COL[2], tw); blend(fb, x + 1, y, PU_COL[2], tw);
+            blend(fb, x, y - 1, PU_COL[2], tw); blend(fb, x, y + 1, PU_COL[2], tw);
+        }
+    }
+}
+
+static void draw_shield(uint32_t *fb, int fx, int fy)
+{
+    if (G.sh_t <= 0.f) return;
+    float al = 0.5f + 0.2f * sinf(G.t * 8.f);
+    if (G.sh_t < 3.f && ((int)(G.t * 10.f) & 1)) al *= 0.3f;   /* pisca antes de acabar */
+    const float cx = (float)fx + 18.f, cy = (float)fy + 12.f;
+    draw_ring(fb, cx, cy, 26.f, 17.f, PU_COL[0], al);
+    draw_ring(fb, cx, cy, 25.f, 16.f, PU_COL[0], al * 0.4f);
+    /* brilhinho que gira na bolha */
+    float a = G.t * 2.f;
+    blend(fb, (int)(cx + cosf(a) * 26.f), (int)(cy + sinf(a) * 17.f), RGB(255, 255, 255), 0.9f);
+}
+
+static void draw_fox(uint32_t *fb)
+{
+    int fx = FOX_X, fy;
+    float vy = 0.f, sp = 0.25f;
+    if (G.gs) {
+        fx = (int)G.gx;
+        fy = (int)G.gy;
+        vy = G.gvy;
+        sp = clampf((G.vis - 1.f) / 1.4f, 0.f, 1.f);
+    } else {
+        fy = (int)(trail_y(FOX_X + 10) - 15.f);
+    }
+    draw_auras(fb, fx, fy);
+
+    const int blinking = (G.inv > 0.f && ((int)(G.t * 18.f) & 1));   /* pisca ao levar dano */
+    if (!blinking) {
+        FoxPose p;
+        p.t = G.t; p.speed = sp; p.vy = vy;
+        p.mood = G.hurt > 0.f ? 2 : ((G.happy > 0.f || (!G.gs && fmodf(G.t, 11.f) < 1.4f)) ? 1 : 0);
+        int cyc = (int)(G.t / 3.1f);
+        float bt = G.t - (float)cyc * 3.1f;
+        p.blink = (bt < 0.11f && (hash2(cyc, 3) % 4u) != 0) || (bt > 0.25f && bt < 0.36f && (hash2(cyc, 5) % 3u) == 0);
+        static uint8_t cv[CH][CW];
+        body_anim(ST, G.t);
+        compose_fox(cv, &p);
+        for (int y = 0; y < CH; y++)
+            for (int x = 0; x < CW; x++) {
+                uint8_t c = cv[y][x];
+                if (c) put(fb, fx - CX0 + x, fy - CY0 + y, foxpal[c]);
+            }
+    }
+    draw_shield(fb, fx, fy);
+}
+
+/* vagalumes amigos (fogo-fátuo) que seguem a raposa */
+static void draw_wisps(uint32_t *fb)
+{
+    const uint32_t c = lerp_c(ST->trail[1], RGB(255, 255, 255), 0.5f);
+    for (int i = 0; i < NWISP; i++) {
+        const Wisp *w = &G.wi[i];
+        float a = 0.6f + 0.4f * sinf(G.t * 9.f + i * 2.f);
+        int x = (int)w->x, y = (int)w->y;
+        blend(fb, x - 1, y, c, 0.5f * a); blend(fb, x + 1, y, c, 0.5f * a);
+        blend(fb, x, y - 1, c, 0.5f * a); blend(fb, x, y + 1, c, 0.5f * a);
+        blend(fb, x - 1, y - 1, c, 0.2f * a); blend(fb, x + 1, y + 1, c, 0.2f * a);
+        blend(fb, x + 1, y - 1, c, 0.2f * a); blend(fb, x - 1, y + 1, c, 0.2f * a);
+        put(fb, x, y, RGB(255, 255, 255));
+    }
+}
+
+static void draw_fx(uint32_t *fb)
+{
+    for (int i = 0; i < NFX; i++) {
+        const Fx *p = &G.fx[i];
+        if (p->life <= 0.f) continue;
+        float f = p->life / p->maxlife;
+        int x = (int)p->x, y = (int)p->y;
+        put(fb, x, y, lerp_c(p->c, RGB(255, 255, 255), f * 0.5f));
+        if (f > 0.55f) { blend(fb, x + 1, y, p->c, 0.6f); blend(fb, x - 1, y, p->c, 0.6f); blend(fb, x, y + 1, p->c, 0.6f); blend(fb, x, y - 1, p->c, 0.6f); }
+    }
+}
+
+/* fundo com vida: planeta passando e estrela cadente */
+static void draw_life_back(uint32_t *fb)
+{
+    static const uint32_t PL[3][2] = {
+        { RGB(190, 150, 255), RGB(60, 40, 110) }, { RGB(255, 180, 140), RGB(110, 50, 60) }, { RGB(140, 230, 230), RGB(30, 80, 100) } };
+    const float r = G.planet.r;
+    const int cx = (int)G.planet.x, cy = (int)G.planet.y, ri = (int)r;
+    for (int dy = -ri; dy <= ri; dy++)
+        for (int dx = -ri; dx <= ri; dx++) {
+            if ((float)(dx * dx + dy * dy) > r * r) continue;
+            float lit = clampf(0.55f - ((float)dx * 0.55f + (float)dy * 0.6f) / (r * 1.7f), 0.f, 1.f);
+            blend(fb, cx + dx, cy + dy, lerp_c(PL[G.planet.pal][1], PL[G.planet.pal][0], lit), 0.85f);
+        }
+    if (G.planet.ring) {
+        for (int i = 0; i < 90; i++) {
+            float a = 6.2832f * (float)i / 90.f;
+            float rx = cosf(a) * r * 1.9f, ry = sinf(a) * r * 0.45f - rx * 0.15f;
+            if (sinf(a) < 0.f && rx * rx + ry * ry < r * r) continue;   /* a metade de trás some atrás do planeta */
+            blend(fb, cx + (int)rx, cy + (int)ry, PL[G.planet.pal][0], 0.7f);
+        }
+    }
+    if (G.shoot.on) {
+        float vl = sqrtf(G.shoot.vx * G.shoot.vx + G.shoot.vy * G.shoot.vy);
+        float ux = G.shoot.vx / vl, uy = G.shoot.vy / vl;
+        float al = clampf(G.shoot.life * 1.5f, 0.f, 1.f);
+        for (int i = 0; i < 18; i++) {
+            float k = 1.f - (float)i / 18.f;
+            blend(fb, (int)(G.shoot.x - ux * i), (int)(G.shoot.y - uy * i), lerp_c(ST->trail[1], RGB(255, 255, 255), k), k * al);
+        }
+        put(fb, (int)G.shoot.x, (int)G.shoot.y, RGB(255, 255, 255));
+    }
+}
+
+static void draw_speed_lines(uint32_t *fb)
+{
+    if (G.gs != GS_PLAY || G.vis <= 1.12f) return;
+    float a = clampf((G.vis - 1.1f) * 0.25f, 0.f, 0.35f);
+    for (int i = 0; i < NSL; i++) {
+        const SLine *l = &G.sl[i];
+        for (int k = 0; k < (int)l->len; k++)
+            blend(fb, (int)l->x + k, (int)l->y, RGB(220, 215, 255), a * (1.f - (float)k / l->len));
+    }
+}
+
+static void draw_hud(uint32_t *fb)
+{
+    char buf[48];
+    int total = (int)G.t;
+    snprintf(buf, sizeof buf, "%02d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60);
+    draw_text_shadow(fb, 6, 5, 1, RGB(200, 190, 255), "TEMPO DE VOO");
+    draw_text_shadow(fb, 6, 12, 2, RGB(255, 255, 255), buf);
+
+    int cl = (int)(G.t * 1.37f);
+    snprintf(buf, sizeof buf, "%d.%02d ANOS-LUZ", cl / 100, cl % 100);
+    draw_text_shadow(fb, KF_W - 6 - text_w(buf, 1), 5, 1, RGB(200, 190, 255), buf);
+    draw_text_shadow(fb, KF_W - 6 - text_w(ST->name, 1), 12, 1, ST->trail[2], ST->name);
+
+    const char *hint = "X ESTILO  QUADRADO PAUSA  TRIANGULO CREDITOS  O SAIR";
+    draw_text_shadow(fb, (KF_W - text_w(hint, 1)) / 2, KF_H - 9, 1, RGB(160, 150, 210), hint);
+
+    if (G.banner > 0.f) {
+        snprintf(buf, sizeof buf, "ESTILO: %s", ST->name);
+        draw_text_center(fb, 26, 2, ST->trail[1], buf);
+        snprintf(buf, sizeof buf, "%d DE %d", G.style + 1, NSTYLES);
+        draw_text_center(fb, 40, 1, RGB(220, 215, 255), buf);
+    }
+    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), "PAUSA");
+}
+
+static void draw_credits(uint32_t *fb)
+{
+    const int x0 = 20, y0 = 20, x1 = 220, y1 = 115;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(10, 8, 30), 0.85f);
+    for (int x = x0; x < x1; x++) { put(fb, x, y0, RGB(150, 110, 255)); put(fb, x, y1 - 1, RGB(150, 110, 255)); }
+    for (int y = y0; y < y1; y++) { put(fb, x0, y, RGB(150, 110, 255)); put(fb, x1 - 1, y, RGB(150, 110, 255)); }
+
+    draw_text_center(fb, 28, 2, RGB(255, 190, 90), "KITSUNE FLY");
+    draw_text_center(fb, 46, 1, RGB(200, 190, 255), "UM APP FEITO COM CARINHO POR");
+    draw_text_center(fb, 56, 2, RGB(255, 255, 255), "MR.KITSUNE9");
+    draw_text_center(fb, 76, 1, RGB(200, 190, 255), "RAPOSAS, MUSICAS E CODIGO ORIGINAIS");
+    draw_text_center(fb, 86, 1, RGB(200, 190, 255), "INSPIRADO NO CLIMA DOS MEMES VOADORES");
+    draw_text_center(fb, 100, 1, RGB(140, 130, 190), "TRIANGULO FECHA");
+}
+
+/* ------------------------------------------------------------------ */
+/* Minigame: desenho                                                  */
+/* ------------------------------------------------------------------ */
+static void draw_heart(uint32_t *fb, int x, int y, uint32_t c)
+{
+    static const char *H[5] = { ".XX.XX.", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..." };
+    for (int r = 0; r < 5; r++)
+        for (int k = 0; k < 7; k++)
+            if (H[r][k] == 'X') put(fb, x + k, y + r, c);
+}
+
+static void draw_asteroid(uint32_t *fb, int cx, int cy, int r, float ph)
+{
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            int d2 = dx * dx + dy * dy;
+            if (d2 > r * r + 1) continue;
+            if (d2 > (r - 1) * (r - 1) + 1) { put(fb, cx + dx, cy + dy, RGB(44, 36, 54)); continue; }
+            float lit = clampf(0.5f - (float)(dx + dy) / (float)(2 * r + 1), 0.f, 1.f);
+            put(fb, cx + dx, cy + dy, lerp_c(RGB(78, 66, 86), RGB(184, 166, 176), lit));
+        }
+    if (r >= 5) {   /* crateras */
+        int ax = cx + (int)(cosf(ph) * (float)r * 0.4f), ay = cy + (int)(sinf(ph) * (float)r * 0.4f);
+        put(fb, ax, ay, RGB(52, 44, 62)); put(fb, ax + 1, ay, RGB(52, 44, 62));
+        put(fb, cx - (ax - cx), cy - (ay - cy) + 1, RGB(60, 50, 70));
+    }
+}
+
+static void draw_star_orb(uint32_t *fb, int x, int y, float ph)
+{
+    float p = 0.5f + 0.5f * sinf(G.t * 8.f + ph);
+    const uint32_t c = RGB(255, 226, 110);
+    put(fb, x, y, RGB(255, 255, 240));
+    put(fb, x - 1, y, c); put(fb, x + 1, y, c); put(fb, x, y - 1, c); put(fb, x, y + 1, c);
+    blend(fb, x - 2, y, c, 0.4f + 0.6f * p); blend(fb, x + 2, y, c, 0.4f + 0.6f * p);
+    blend(fb, x, y - 2, c, 0.4f + 0.6f * p); blend(fb, x, y + 2, c, 0.4f + 0.6f * p);
+    blend(fb, x - 1, y - 1, c, 0.3f * p); blend(fb, x + 1, y - 1, c, 0.3f * p);
+    blend(fb, x - 1, y + 1, c, 0.3f * p); blend(fb, x + 1, y + 1, c, 0.3f * p);
+}
+
+static void draw_comet(uint32_t *fb, int x, int y)
+{
+    const uint32_t c = lerp_c(ST->trail[1], RGB(255, 255, 255), 0.4f);
+    for (int i = 1; i < 26; i++) {
+        float a = 0.9f * (1.f - i / 26.f);
+        blend(fb, x + i, y, c, a);
+        if (i < 16) { blend(fb, x + i, y - 1, c, a * 0.45f); blend(fb, x + i, y + 1, c, a * 0.45f); }
+    }
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            put(fb, x + dx, y + dy, (dx != 0 && dy != 0) ? c : RGB(255, 255, 255));
+}
+
+static void draw_objects(uint32_t *fb)
+{
+    for (int i = 0; i < NOBJ; i++) {
+        const Obj *o = &G.ob[i];
+        if (!o->on) continue;
+        int x = (int)o->x, y = (int)o->y;
+        switch (o->kind) {
+        case 0: draw_asteroid(fb, x, y, (int)(o->r + 0.5f), o->ph); break;
+        case 1: draw_star_orb(fb, x, y, o->ph); break;
+        case 2: draw_heart(fb, x - 3, y - 2, RGB(255, 96, 140)); break;
+        case 3: draw_comet(fb, x, y); break;
+        default: draw_item(fb, o); break;
+        }
+    }
+}
+
+static void draw_pops(uint32_t *fb)
+{
+    for (int i = 0; i < NPOP; i++) {
+        const Pop *p = &G.pop[i];
+        if (p->t <= 0.f) continue;
+        float rad = (0.35f - p->t) * 60.f + 2.f;
+        for (int k = 0; k < 8; k++) {
+            float a = (float)k * 0.7854f;
+            blend(fb, (int)(p->x + cosf(a) * rad), (int)(p->y + sinf(a) * rad), RGB(255, 236, 140), p->t / 0.35f + 0.2f);
+        }
+    }
+}
+
+static void apply_shake(uint32_t *fb)
+{
+    if (G.shake <= 0.f) return;
+    static uint32_t tmp[KF_W * KF_H];
+    memcpy(tmp, fb, sizeof tmp);
+    int amp = 1 + (int)(G.shake * 6.f);
+    int ox = (int)(hash2((int)(G.t * 60.f), 7) % (uint32_t)(2 * amp + 1)) - amp;
+    int oy = (int)(hash2((int)(G.t * 60.f), 9) % (uint32_t)(2 * amp + 1)) - amp;
+    for (int y = 0; y < KF_H; y++)
+        for (int x = 0; x < KF_W; x++) {
+            int sx = x - ox, sy = y - oy;
+            fb[y * KF_W + x] = (sx >= 0 && sy >= 0 && sx < KF_W && sy < KF_H) ? tmp[sy * KF_W + sx] : RGB(0, 0, 0);
+        }
+}
+
+static void panel(uint32_t *fb, int x0, int y0, int x1, int y1)
+{
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(10, 8, 30), 0.85f);
+    for (int x = x0; x < x1; x++) { put(fb, x, y0, RGB(150, 110, 255)); put(fb, x, y1 - 1, RGB(150, 110, 255)); }
+    for (int y = y0; y < y1; y++) { put(fb, x0, y, RGB(150, 110, 255)); put(fb, x1 - 1, y, RGB(150, 110, 255)); }
+}
+
+static void draw_game_hud(uint32_t *fb)
+{
+    char buf[64];
+    const uint32_t dim = RGB(200, 190, 255), faint = RGB(140, 130, 190);
+
+    if (G.gs == GS_PLAY || G.gs == GS_OVER) {
+        snprintf(buf, sizeof buf, "%05d", game_score());
+        draw_text_shadow(fb, 6, 5, 1, dim, "PONTOS");
+        draw_text_shadow(fb, 6, 12, 2, RGB(255, 255, 255), buf);
+        snprintf(buf, sizeof buf, "FASE %d", G.level);
+        draw_text_shadow(fb, (KF_W - text_w(buf, 1)) / 2, 5, 1, dim, buf);
+        for (int i = 0; i < G.lives && i < 5; i++) draw_heart(fb, KF_W - 13 - i * 9, 5, RGB(255, 96, 140));
+        snprintf(buf, sizeof buf, "ESTRELAS %d", G.orbs);
+        draw_text_shadow(fb, KF_W - 6 - text_w(buf, 1), 14, 1, RGB(255, 226, 110), buf);
+        if (G.gs == GS_PLAY) {
+            /* medidor de velocidade */
+            float f = game_factor();
+            snprintf(buf, sizeof buf, "VELOCIDADE %d.%dX", (int)f, ((int)(f * 10.f)) % 10);
+            draw_text_shadow(fb, 6, 23, 1, dim, buf);
+            float fill = clampf((f - 1.f) / (DF.cap - 1.f), 0.f, 1.f);
+            const uint32_t bc = lerp_c(RGB(110, 255, 170), RGB(255, 90, 90), fill);
+            for (int x = 0; x < 60; x++) {
+                put(fb, 6 + x, 30, RGB(40, 34, 80)); put(fb, 6 + x, 31, RGB(40, 34, 80));
+                if ((float)x < 60.f * fill + 1.f) { put(fb, 6 + x, 30, bc); put(fb, 6 + x, 31, bc); }
+            }
+            /* itens ativos, com a barrinha do tempo que falta */
+            const float tl[4] = { G.sh_t, G.mg_t, G.x2_t, G.sl_t };
+            const float mx[4] = { 20.f, 9.f, 10.f, 5.f };
+            const int kd[4] = { K_SHIELD, K_MAGNET, K_X2, K_SLOW };
+            int slot = 0;
+            for (int i = 0; i < 4; i++) {
+                if (tl[i] <= 0.f) continue;
+                int x = 6 + slot * 12, y = KF_H - 24;
+                draw_pu_icon(fb, x, y, kd[i], 0.5f + 0.5f * sinf(G.t * 6.f));
+                int w = (int)(9.f * clampf(tl[i] / mx[i], 0.f, 1.f));
+                for (int k = 0; k < 9; k++) { put(fb, x + k, y + 10, RGB(40, 34, 80)); if (k < w) put(fb, x + k, y + 10, PU_COL[kd[i] - K_SHIELD]); }
+                slot++;
+            }
+        }
+    }
+    if (G.gs == GS_PLAY) {
+        const char *hint = "DIRECIONAL MOVE   QUADRADO PAUSA   O SAIR";
+        draw_text_shadow(fb, (KF_W - text_w(hint, 1)) / 2, KF_H - 9, 1, faint, hint);
+        if (G.lvl_banner > 0.f) {
+            snprintf(buf, sizeof buf, "FASE %d", G.level);
+            draw_text_center(fb, 44, 2, ST->trail[1], buf);
+        }
+    }
+    if (G.banner > 0.f) {
+        snprintf(buf, sizeof buf, "ESTILO: %s", ST->name);
+        draw_text_center(fb, 26, 1, ST->trail[1], buf);
+    }
+
+    if (G.gs == GS_TITLE) {
+        panel(fb, 28, 16, 212, 124);
+        draw_text_center(fb, 22, 2, RGB(255, 190, 90), "KITSUNE A DERIVA");
+        draw_text_center(fb, 41, 1, dim, "VOCE SE PERDEU NO ESPACO!");
+        draw_text_center(fb, 51, 1, RGB(255, 255, 255), "COLETE AS ESTRELAS E DESVIE");
+        snprintf(buf, sizeof buf, "DOS ASTEROIDES. VOCE TEM %d VIDAS.", DF.lives);
+        draw_text_center(fb, 59, 1, RGB(255, 255, 255), buf);
+        draw_text_center(fb, 69, 1, dim, "ANALOGICO OU DIRECIONAL MOVE");
+        draw_text_center(fb, 77, 1, dim, "CORACAO: VIDA EXTRA");
+        draw_text_center(fb, 85, 1, dim, "ITENS: ESCUDO IMA X2 TEMPO FOGO");
+        snprintf(buf, sizeof buf, "< %s >", DF.name);
+        draw_text_center(fb, 94, 1, DF.col, buf);
+        draw_text_center(fb, 101, 1, faint, "L1 R1 DIFICULDADE");
+        if (G.bests[G.dif] > 0) {
+            snprintf(buf, sizeof buf, "RECORDE: %d", G.bests[G.dif]);
+            draw_text_center(fb, 108, 1, RGB(255, 226, 110), buf);
+        }
+        draw_text_center(fb, 115, 1, (((int)(G.t * 2.f)) & 1) ? RGB(255, 255, 255) : RGB(255, 190, 90), "X COMECAR  CIRCULO VOLTAR");
+    }
+    if (G.gs == GS_OVER) {
+        panel(fb, 40, 24, 200, 114);
+        draw_text_center(fb, 31, 3, RGB(255, 110, 120), "FIM DE JOGO");
+        snprintf(buf, sizeof buf, "PONTOS: %d", game_score());
+        draw_text_center(fb, 54, 2, RGB(255, 255, 255), buf);
+        if (G.newbest) {
+            draw_text_center(fb, 72, 1, RGB(255, 226, 110), "NOVO RECORDE!");
+        } else {
+            snprintf(buf, sizeof buf, "RECORDE: %d", G.bests[G.dif]);
+            draw_text_center(fb, 72, 1, dim, buf);
+        }
+        snprintf(buf, sizeof buf, "< %s >  L1 R1", DF.name);
+        draw_text_center(fb, 82, 1, DF.col, buf);
+        draw_text_center(fb, 94, 1, RGB(255, 255, 255), "X JOGAR DE NOVO");
+        draw_text_center(fb, 104, 1, faint, "CIRCULO VOLTAR");
+    }
+    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), "PAUSA");
+}
+
+void kf_render(uint32_t *fb)
+{
+    draw_background(fb);
+    draw_life_back(fb);
+    draw_particles(fb);
+    if (ST->bg == BG_GRID) draw_grid(fb);
+    if (G.gs) draw_speed_lines(fb);
+    if (G.gs) draw_objects(fb);
+    draw_trail(fb);
+    draw_sparks(fb);
+    draw_wisps(fb);
+    draw_fox(fb);
+    if (G.gs) {
+        draw_fx(fb);
+        draw_pops(fb);
+        if (G.boom > 0.f) {      /* onda do fogo-fátuo */
+            float r = (0.6f - G.boom) * 420.f, al = G.boom / 0.6f;
+            float cx = G.gx + 18.f, cy = G.gy + 12.f;
+            draw_ring(fb, cx, cy, r, r * 0.75f, PU_COL[4], al);
+            draw_ring(fb, cx, cy, r * 0.93f, r * 0.7f, RGB(255, 255, 255), al * 0.6f);
+        }
+        if (G.gs == GS_PLAY && G.sl_t > 0.f) {      /* câmera lenta: tom azulado */
+            float a = 0.10f * clampf(G.sl_t, 0.f, 1.f);
+            for (int y = 0; y < KF_H; y++)
+                for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(70, 90, 220), a);
+        }
+        apply_shake(fb);
+        if (G.flash > 0.f) {
+            float a = G.flash * 1.6f;
+            for (int y = 0; y < KF_H; y++)
+                for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(255, 40, 60), a);
+        }
+        draw_game_hud(fb);
+    } else {
+        draw_hud(fb);
+        if (G.credits) draw_credits(fb);
+    }
+}

@@ -1,0 +1,128 @@
+# Kon-Kon Kitsune 🦊
+
+Uma raposa kitsune voando pelo espaço, com rastro, fundo animado e música chiptune, em
+**7 estilos**, e um **minigame escondido** (*Kitsune à Deriva*) com itens, dificuldade e
+velocidade que aumenta aos poucos. Feito por **Mr.Kitsune9**.
+
+Roda no **Windows, Linux, Android** e **PS4 (homebrew)**. Tudo é original e gerado por código:
+as raposas são formas desenhadas pixel a pixel, as músicas são sintetizadas em tempo real,
+e o repositório **não tem nenhum arquivo de arte ou áudio de terceiros**.
+
+![estilos](preview/estilos.png)
+
+## Baixar
+
+Na aba **[Releases](../../releases)** (cada arquivo vem com `SHA256SUMS.txt` para conferir):
+
+| Plataforma | Arquivo | Como usar |
+|---|---|---|
+| Windows | `Kon-Kon-Kitsune-windows.zip` | extraia tudo e abra `KonKonKitsune.exe` |
+| Android | `Kon-Kon-Kitsune-android.apk` | instale (permita "fontes desconhecidas") |
+| Linux | `Kon-Kon-Kitsune-linux.tar.gz` | precisa do pacote `libsdl2` instalado |
+| PS4 | compile você mesmo (veja abaixo) | precisa de PS4 com homebrew |
+
+Os arquivos são compilados **automaticamente pelo GitHub** (veja `.github/workflows/build.yml`)
+direto deste código-fonte, sem passar por nenhum site de terceiros. Se preferir, compile você mesmo.
+O APK é assinado com a chave de debug (serve para instalar direto, sem Play Store).
+
+## Estilos
+
+| # | Estilo | Corpo (no lugar do Pop-Tart) | Rastro | Fundo | Música |
+|---|---|---|---|---|---|
+| 1 | CLASSICA | onigiri | arco-íris | estrelas, lua crescente | lá menor, 144 BPM |
+| 2 | FOGO | taiyaki | chama laranja que cintila | brasas subindo, sol se pondo | ré menor, 164 BPM, pulsante |
+| 3 | SAKURA | dango (rosa, branco, verde) | chuva de pétalas | pétalas caindo, lua rosa | suave, 104 BPM |
+| 4 | YOKAI | lanterna chōchin (a chama pisca) | kitsunebi azul e roxo | espíritos flutuando, lua azul | misteriosa, 92 BPM |
+| 5 | CINCO CAUDAS | cristal estrela (brilha) | aurora com poeira de estrelas | estrelas, lua dourada | 128 BPM |
+| 6 | NEON | núcleo de energia (pulsa) | listras synthwave tracejadas | grade e sol synthwave | arpejo com onda serra, 118 BPM |
+| 7 | SANTUARIO | omamori (amuleto) | fita shide vermelha e branca em ziguezague | estrelas, pôr do sol | 100 BPM |
+
+**Desenhar os seus próprios corpos:** os desenhos estão em `body_sprites.h`, em letras
+(um caractere = um pixel, 22x14, `.` é vazio, `1`-`5` são as cores do corpo de cada estilo,
+`o`/`w`/`d`... são as cores da raposa). É só editar as letras, salvar e rodar `make`.
+O contorno escuro é feito sozinho.
+
+## Controles
+
+| Ação | Teclado | Controle (PS4 / Xbox) | Toque (Android) |
+|---|---|---|---|
+| Próximo / anterior estilo | Z ou setas ←→ · E / Q | X ou R1 / L1 | tocar na tela · botões `<` `>` |
+| Pausa | C | Quadrado | botão de pausa |
+| Créditos | V | Triângulo | botão `?` |
+| Abrir/fechar o minigame | G ou Enter | Options | botão do jogo |
+| Mover (no jogo) | setas ou WASD | direcional ou analógico | arrastar na metade esquerda |
+| Começar / jogar de novo | Z ou Espaço | X | tocar na tela |
+| Dificuldade (título / fim) | Q / E | L1 / R1 | botões `<` `>` |
+| Voltar / sair | ESC | Círculo | botão voltar do Android |
+| Tela cheia (PC) | F11 ou Alt+Enter | | |
+
+Os recordes (um por dificuldade) são salvos no PC e no Android.
+
+## Minigame escondido: Kitsune à Deriva
+
+Colete estrelas, desvie de asteroides e cometas, pegue corações (vida extra) e itens:
+escudo, ímã, pontos x2, câmera lenta e explosão. A velocidade sobe com o tempo.
+Três dificuldades (FACIL, NORMAL, DIFICIL) mudam a velocidade, as vidas, a quantidade de
+obstáculos e a frequência dos itens (tabela `DIFS` em `kitsune_core.c`).
+
+## Compilar
+
+**Testes do núcleo (sem SDL, só gera imagens e confere o áudio):**
+```
+make -f Makefile.host test
+```
+
+**PC (Linux / WSL2):**
+```
+sudo apt install build-essential libsdl2-dev
+make -f Makefile.host run
+```
+
+**Windows:** instale o [MSYS2](https://www.msys2.org/), abra o terminal "MSYS2 MINGW64" e rode
+`pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2 make`, depois:
+```
+gcc -O2 -o KonKonKitsune.exe main_sdl.c kitsune_core.c $(sdl2-config --cflags --libs) -lm
+```
+
+**Android:** `./android/build_apk.sh` (precisa de JDK 17 e do Android SDK/NDK; no GitHub Actions
+já vem tudo pronto). Ele baixa o SDL2, monta o projeto e gera `dist/Kon-Kon-Kitsune-android.apk`.
+
+**PS4 (OpenOrbis + pacbrew):**
+```
+sudo apt install clang lld        # só se ainda não tiver
+make prx     # uma vez: copia libc.prx, libSceFios2.prx e right.sprx do sample do toolchain
+make sfo     # uma vez (e de novo se mudar o título)
+make         # gera o .pkg
+```
+Se o seu toolchain estiver em outra pasta: `make OO_PS4_TOOLCHAIN=/outro/caminho`.
+No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (`sceAudioOut`);
+`ps4_video.c` escreve os pixels direto no VideoOut. Ele grava um log de diagnóstico em
+`/data/kitsune-fly.log` (apague antes de cada teste).
+
+## O que foi testado
+
+- Núcleo: compila sem avisos, gera os 7 estilos e confere o áudio (sem clipar); o minigame joga
+  sozinho com AddressSanitizer e UBSan sem erros. Testes rodam a cada commit no GitHub Actions.
+- PS4: o app abre, mostra o vídeo e toca a música (testado pelo autor num PS4 real).
+- PC e Android: versões novas. O front-end SDL foi compilado e rodou sem janela (driver dummy);
+  **os controles de toque e o APK ainda precisam de teste em aparelho real**. Se algo falhar,
+  abra uma [issue](../../issues) dizendo o aparelho e a versão do Android.
+
+## Arquivos
+
+- `kitsune_core.c/.h` + `kitsune_core_2.inc`: raposa, estilos, música, cenário, minigame e desenho (não depende de plataforma; o `.inc` é a segunda metade do mesmo arquivo)
+- `body_sprites.h`: os desenhos dos corpos, em letras (um caractere = um pixel); dá para redesenhar
+- `main_sdl.c`: Windows, Linux e Android (SDL2, teclado, controle e toque)
+- `main_ps4.c`, `ps4_video.c/.h`, `Makefile`: PS4
+- `android/`: script e arquivos do APK · `windows/`: recurso do ícone do `.exe`
+- `test_host.c`, `Makefile.host`: testes · `tools/`: utilitários · `preview/`: imagens
+
+## Créditos e aviso
+
+Raposas, músicas e código: **Mr.Kitsune9**. Inspirado no clima dos memes de bichinhos voadores
+pelo espaço; este projeto **não usa nenhum personagem, arte ou música deles** e não tem
+ligação com seus criadores. O PS4 aparece aqui apenas como plataforma de homebrew; este
+projeto não é afiliado nem endossado pela Sony. O app usa [SDL2](https://libsdl.org) (licença zlib) nas
+versões de PC e Android.
+
+Código sob a licença [MIT](LICENSE).

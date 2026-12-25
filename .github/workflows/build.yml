@@ -1,0 +1,102 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Testes do núcleo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -f Makefile.host test
+
+  linux:
+    name: Linux
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - run: |
+          mkdir -p dist/Kon-Kon-Kitsune-linux
+          gcc -O2 -Wall -Wextra -o dist/Kon-Kon-Kitsune-linux/kon-kon-kitsune main_sdl.c kitsune_core.c $(sdl2-config --cflags --libs) -lm
+          cp README.md LICENSE dist/Kon-Kon-Kitsune-linux/
+          tar -C dist -czf dist/Kon-Kon-Kitsune-linux.tar.gz Kon-Kon-Kitsune-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/Kon-Kon-Kitsune-linux.tar.gz
+
+  windows:
+    name: Windows
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-SDL2
+            zip
+      - run: |
+          mkdir -p dist/Kon-Kon-Kitsune-windows
+          windres windows/icon.rc -O coff -o windows/icon.o
+          gcc -O2 -Wall -Wextra -static-libgcc -o dist/Kon-Kon-Kitsune-windows/KonKonKitsune.exe \
+              main_sdl.c kitsune_core.c windows/icon.o $(sdl2-config --cflags --libs) -lm
+          cp /mingw64/bin/SDL2.dll dist/Kon-Kon-Kitsune-windows/
+          cp README.md LICENSE dist/Kon-Kon-Kitsune-windows/
+          cd dist && zip -r Kon-Kon-Kitsune-windows.zip Kon-Kon-Kitsune-windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Kon-Kon-Kitsune-windows.zip
+
+  android:
+    name: Android (APK)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: ./android/build_apk.sh
+        env:
+          VCODE: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/Kon-Kon-Kitsune-android.apk
+
+  release:
+    name: Publicar release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: sha256sum dist/* > dist/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
