@@ -126,3 +126,6 @@ projeto não é afiliado nem endossado pela Sony. O app usa [SDL2](https://libsd
 versões de PC e Android.
 
 Código sob a licença [MIT](LICENSE).
+
+Publicado aqui por causa da popularidade no X.
+Cuidado: pode dar ataque de fofura e ter um vírus de nove caudas por aí (zoeira >w< )
