@@ -1,0 +1,25 @@
+# Teste no PC (Linux/WSL2). Precisa de: gcc, make e libsdl2-dev
+#   sudo apt install build-essential libsdl2-dev
+#
+#   make -f Makefile.host test   -> gera imagens e áudio de teste (não precisa de SDL)
+#   make -f Makefile.host run    -> abre a janela e toca (precisa de SDL2)
+
+CC      ?= gcc
+CFLAGS  ?= -O2 -Wall -Wextra
+
+test: test_host
+	./test_host
+
+test_host: test_host.c kitsune_core.c kitsune_core.h
+	$(CC) $(CFLAGS) -DKF_TEST -o $@ test_host.c kitsune_core.c -lm
+
+kitsune-fly-pc: main_sdl.c kitsune_core.c kitsune_core.h
+	$(CC) $(CFLAGS) -o $@ main_sdl.c kitsune_core.c $$(sdl2-config --cflags --libs) -lm
+
+run: kitsune-fly-pc
+	./kitsune-fly-pc
+
+clean:
+	rm -f test_host kitsune-fly-pc *.ppm audio.wav
+
+.PHONY: test run clean

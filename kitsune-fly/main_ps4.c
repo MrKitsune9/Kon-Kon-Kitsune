@@ -1,0 +1,217 @@
+/*
+ * Kon-Kon Kitsune - front-end do PS4 (sem SDL).
+ * Video: VideoOut direto (ps4_video.c). Som: sceAudioOut. Controle: scePad.
+ * Mesmo esquema do sample mic-test do ps4-kit.
+ *
+ * Controle: X = proximo estilo (ou acao no jogo)   L1/R1 = trocar estilo
+ *           Quadrado = pausa   Triangulo = creditos   Options = minigame
+ *           Circulo = sair do minigame / sair do app
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <sys/types.h>
+#include <orbis/Sysmodule.h>
+
+#include "kitsune_core.h"
+#include "ps4_video.h"
+
+int sceUserServiceInitialize(void *params);
+int sceUserServiceGetInitialUser(int *user);
+int scePadInit(void);
+int scePadOpen(int userId, int type, int index, void *param);
+int scePadReadState(int handle, void *data);
+int sceAudioOutInit(void);
+int sceAudioOutOpen(int userId, int type, int index, unsigned len, unsigned freq, unsigned param);
+int sceAudioOutOutput(int handle, const void *buf);
+int sceSystemServiceLoadExec(const char *path, char *const argv[]);
+
+/* log de diagnostico: /data/kitsune-fly.log */
+void klog_ext(const char *msg)
+{
+    int fd = open("/data/kitsune-fly.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd >= 0) { write(fd, msg, strlen(msg)); write(fd, "\n", 1); fsync(fd); close(fd); }
+}
+
+#define BTN_OPTIONS  0x0008u
+#define BTN_UP       0x0010u
+#define BTN_RIGHT    0x0020u
+#define BTN_DOWN     0x0040u
+#define BTN_LEFT     0x0080u
+#define BTN_L1       0x0400u
+#define BTN_R1       0x0800u
+#define BTN_TRIANGLE 0x1000u
+#define BTN_CIRCLE   0x2000u
+#define BTN_CROSS    0x4000u
+#define BTN_SQUARE   0x8000u
+
+#define GRAIN 512   /* quadros de audio por bloco (10,7 ms a 48 kHz) */
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_quit = 0;
+static int g_user = 0;
+
+static void *audio_thread(void *arg)
+{
+    (void)arg;
+    sceAudioOutInit();
+    char b[80];
+    /* a porta "main" pede o usuario de sistema (0xFF); se falhar, tenta o usuario atual */
+    int out = sceAudioOutOpen(0xff, 0 /* main */, 0, GRAIN, KF_AUDIO_RATE, 1 /* S16 estereo */);
+    snprintf(b, sizeof b, "audio: sceAudioOutOpen(sistema)=0x%08x", (unsigned)out);
+    klog_ext(b);
+    if (out < 0) {
+        out = sceAudioOutOpen(g_user, 0, 0, GRAIN, KF_AUDIO_RATE, 1);
+        snprintf(b, sizeof b, "audio: sceAudioOutOpen(usuario)=0x%08x", (unsigned)out);
+        klog_ext(b);
+    }
+    if (out < 0) return NULL;
+    static int16_t buf[GRAIN * 2];
+    while (!g_quit) {
+        pthread_mutex_lock(&g_lock);
+        kf_audio(buf, GRAIN);
+        pthread_mutex_unlock(&g_lock);
+        sceAudioOutOutput(out, buf);   /* bloqueia pelo tempo do bloco */
+    }
+    return NULL;
+}
+
+static float clamp1(float v) { return v > 1.f ? 1.f : (v < -1.f ? -1.f : v); }
+
+static double now_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+int main(void)
+{
+    klog_ext("== Kon-Kon Kitsune: main start");
+
+    int r1 = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+#ifdef ORBIS_SYSMODULE_INTERNAL_USER_SERVICE
+    int r2 = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_USER_SERVICE);
+#else
+    int r2 = 0;
+#endif
+#ifdef ORBIS_SYSMODULE_INTERNAL_VIDEO_OUT
+    int r3 = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_VIDEO_OUT);
+#else
+    int r3 = 0;
+#endif
+    {
+        char b[96];
+        snprintf(b, sizeof b, "modulos: system=0x%x user=0x%x video=0x%x", (unsigned)r1, (unsigned)r2, (unsigned)r3);
+        klog_ext(b);
+    }
+
+#ifdef ORBIS_SYSMODULE_INTERNAL_AUDIOOUT
+    klog_ext("carregando modulo AudioOut");
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_AUDIOOUT);
+#endif
+    int us = sceUserServiceInitialize(NULL);
+    int ur = sceUserServiceGetInitialUser(&g_user);
+    {
+        char b[96];
+        snprintf(b, sizeof b, "user: init=0x%x user=0x%x rc=0x%x", (unsigned)us, (unsigned)g_user, (unsigned)ur);
+        klog_ext(b);
+    }
+
+    int vr = pv_init();
+    if (vr != 0) {
+        char b[48];
+        snprintf(b, sizeof b, "pv_init falhou: %d", vr);
+        klog_ext(b);
+    } else {
+        klog_ext("video ok");
+    }
+
+    scePadInit();
+    int pad = scePadOpen(g_user, 0, 0, NULL);
+    {
+        char b[48];
+        snprintf(b, sizeof b, "scePadOpen=0x%08x", (unsigned)pad);
+        klog_ext(b);
+    }
+
+    kf_init();
+    klog_ext("kf_init ok");
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, audio_thread, NULL) == 0) pthread_detach(th);
+    else klog_ext("audio: pthread_create falhou");
+
+    static uint32_t fb[KF_W * KF_H];
+    uint32_t last = 0;
+    double prev = now_s();
+    double t_upd = 0, t_rnd = 0;
+    int nfr = 0, nlog = 0;
+    klog_ext("loop start");
+
+    while (!g_quit) {
+        uint8_t data[128] __attribute__((aligned(16)));
+        memset(data, 0, sizeof data);
+        uint32_t buttons = 0;
+        float ix = 0.f, iy = 0.f;
+        if (pad >= 0 && scePadReadState(pad, data) == 0) {
+            memcpy(&buttons, data, 4);
+            float ax = ((float)data[4] - 128.f) / 127.f;   /* analogico esquerdo */
+            float ay = ((float)data[5] - 128.f) / 127.f;
+            if (ax > 0.25f || ax < -0.25f) ix += ax;
+            if (ay > 0.25f || ay < -0.25f) iy += ay;
+        }
+        uint32_t pressed = buttons & ~last;
+        last = buttons;
+
+        if (pressed & BTN_OPTIONS) kf_toggle_game();
+        if (pressed & BTN_CROSS) { if (kf_in_game()) kf_game_action(); else kf_next_style(); }
+        if (pressed & BTN_R1) { if (!kf_difficulty_step(1)) kf_next_style(); }
+        if (pressed & BTN_L1) { if (!kf_difficulty_step(-1)) kf_prev_style(); }
+        if (pressed & BTN_SQUARE) kf_toggle_pause();
+        if ((pressed & BTN_TRIANGLE) && !kf_in_game()) kf_toggle_credits();
+        if (pressed & BTN_CIRCLE) { if (kf_in_game()) kf_toggle_game(); else g_quit = 1; }
+        if (!kf_in_game()) {
+            if (pressed & BTN_RIGHT) kf_next_style();
+            if (pressed & BTN_LEFT) kf_prev_style();
+        }
+        if (buttons & BTN_LEFT)  ix -= 1.f;
+        if (buttons & BTN_RIGHT) ix += 1.f;
+        if (buttons & BTN_UP)    iy -= 1.f;
+        if (buttons & BTN_DOWN)  iy += 1.f;
+        kf_set_input(clamp1(ix), clamp1(iy));
+
+        double now = now_s();
+        float dt = (float)(now - prev);
+        prev = now;
+        if (dt > 0.1f) dt = 0.1f;
+
+        double ta = now_s();
+        pthread_mutex_lock(&g_lock);
+        kf_update(dt);
+        pthread_mutex_unlock(&g_lock);
+        double tb = now_s();
+        kf_render(fb);
+        double tc = now_s();
+        t_upd += tb - ta; t_rnd += tc - tb;
+        if (++nfr == 120) {
+            if (nlog < 4) {
+                char b[96];
+                snprintf(b, sizeof b, "medias/quadro: update=%.2f ms render=%.2f ms", t_upd * 1000 / 120, t_rnd * 1000 / 120);
+                klog_ext(b);
+                nlog++;
+            }
+            nfr = 0; t_upd = t_rnd = 0;
+        }
+        if (vr == 0) pv_present(fb); else usleep(16000);
+    }
+
+    klog_ext("saindo");
+    pv_shutdown();
+    sceSystemServiceLoadExec("exit", NULL);
+    return 0;
+}

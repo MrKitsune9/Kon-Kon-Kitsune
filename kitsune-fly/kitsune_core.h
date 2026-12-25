@@ -1,0 +1,52 @@
+/*
+ * Kitsune Fly - núcleo do app (independente de plataforma)
+ * Autor: Mr.Kitsune9 (raposas, músicas e código originais)
+ *
+ * Este núcleo só calcula pixels e áudio. Quem desenha na tela e toca o som
+ * é o "front-end" (main_sdl.c), então o mesmo código roda no PC e no PS4.
+ */
+#ifndef KITSUNE_CORE_H
+#define KITSUNE_CORE_H
+
+#include <stdint.h>
+
+#define KF_W 240          /* resolução lógica; 8x = 1920x1080 exato */
+#define KF_H 135
+#define KF_AUDIO_RATE 48000
+
+void kf_init(void);
+void kf_update(float dt);                 /* dt em segundos */
+void kf_render(uint32_t *fb);             /* fb: KF_W*KF_H pixels ARGB8888 */
+void kf_audio(int16_t *out, int frames);  /* estéreo intercalado, 48 kHz */
+
+/* estilos (raposa + rastro + fundo + música). A troca vale no próximo kf_update */
+int  kf_style_count(void);
+void kf_set_style(int i);
+void kf_next_style(void);
+void kf_prev_style(void);
+
+void kf_toggle_pause(void);
+
+/* minigame escondido (botão Options): fuja dos asteroides, colete estrelas, 3 vidas */
+void kf_toggle_game(void);               /* abre/fecha */
+int  kf_in_game(void);
+void kf_set_input(float dx, float dy);   /* -1..1, chamar todo quadro */
+int  kf_difficulty_step(int dir);        /* L1/R1 no título e no fim de jogo: 1 se usou o botão */
+int  kf_difficulty(void);                /* 0 fácil, 1 normal, 2 difícil */
+void kf_game_action(void);               /* X: começar / jogar de novo */
+int  kf_game_score(void);
+void kf_game_info(int *score, int *lives, int *level, int *orbs);
+#ifdef KF_TEST
+void kf_test_set_game(int lives, int orbs);   /* só para testes: -1 mantém o valor */
+void kf_test_items(void);                     /* só para testes: liga todos os poderes e põe um de cada item na tela */
+int  kf_test_powers(void);                    /* só para testes: quantos poderes estão ativos (0..4) */
+#endif
+
+void kf_toggle_credits(void);
+int  kf_is_paused(void);
+
+/* usado só para gerar o ícone */
+void     kf_fox_size(int *w, int *h);
+uint32_t kf_fox_pixel(int x, int y);      /* 0 = transparente */
+
+#endif
