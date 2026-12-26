@@ -29,6 +29,7 @@ int sceAudioOutInit(void);
 int sceAudioOutOpen(int userId, int type, int index, unsigned len, unsigned freq, unsigned param);
 int sceAudioOutOutput(int handle, const void *buf);
 int sceSystemServiceLoadExec(const char *path, char *const argv[]);
+unsigned long sceKernelGetProcessTime(void);                 /* microssegundos desde o inicio do app */
 int sceSystemServiceParamGetInt(int paramId, int *value);   /* paramId 1 = idioma do console */
 
 /* log de diagnostico: /data/kitsune-fly.log */
@@ -84,7 +85,14 @@ static void *audio_thread(void *arg)
 
 static float clamp1(float v) { return v > 1.f ? 1.f : (v < -1.f ? -1.f : v); }
 
+/* relogio do jogo: o do proprio kernel do PS4 */
 static double now_s(void)
+{
+    return (double)sceKernelGetProcessTime() * 1e-6;
+}
+
+/* so para o diagnostico: o relogio da libc, para comparar com o do kernel */
+static double mono_s(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -166,6 +174,9 @@ int main(void)
     double prev = now_s();
     double t_upd = 0, t_rnd = 0;
     int nfr = 0, nlog = 0;
+    int dfr = 0, dlog = 0, dclamp = 0;
+    float dmax = 0.f;
+    double d_t0 = now_s(), d_m0 = mono_s();
     klog_ext("loop start");
 
     while (!g_quit) {
@@ -205,6 +216,21 @@ int main(void)
         float dt = (float)(now - prev);
         prev = now;
         if (dt > 0.25f) dt = 0.25f;
+        /* diagnostico: quadros por segundo reais e se os dois relogios andam na mesma velocidade */
+        dfr++;
+        if (dt > dmax) dmax = dt;
+        if (dt >= 0.05f) dclamp++;
+        if (dfr == 300) {
+            double t1 = now_s(), m1 = mono_s();
+            if (dlog < 4) {
+                char b[160];
+                snprintf(b, sizeof b, "fps=%.1f dt_max=%.1f ms quadros>=50ms=%d relogio_kernel/libc=%.3f",
+                         300.0 / (t1 - d_t0), dmax * 1000.f, dclamp, (t1 - d_t0) / (m1 - d_m0));
+                klog_ext(b);
+                dlog++;
+            }
+            dfr = 0; dmax = 0.f; dclamp = 0; d_t0 = t1; d_m0 = m1;
+        }
 
         double ta = now_s();
         pthread_mutex_lock(&g_lock);
