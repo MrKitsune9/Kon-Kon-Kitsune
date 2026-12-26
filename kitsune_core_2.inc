@@ -77,6 +77,7 @@ void kf_init(void)
     G.rng = 0x9E3779B9u;
     G.pending = -1;
     G.dif = 1;
+    G.lang_last = -10.f;
 
     for (int i = 0; i < NSTARS; i++) {
         Star *s = &G.stars[i];
@@ -117,6 +118,27 @@ int kf_difficulty_step(int dir)     /* só vale na tela de título e no fim de j
     return 1;
 }
 int kf_difficulty(void) { return G.dif; }
+
+void kf_set_input_kind(int kind) { if (kind >= 0 && kind < KF_IN_COUNT) g_kind = kind; }
+void kf_set_language(int lang) { if (lang >= 0 && lang < LANG_COUNT) g_lang = lang; }
+int  kf_get_language(void) { return g_lang; }
+int  kf_language_from_code(const char *code) { return lang_from_code(code); }
+/* botão de idioma: PT > EN > ES > FR > PT...  Nove toques seguidos (as nove caudas) abrem o idioma secreto. */
+void kf_next_language(void)
+{
+    G.lang_streak = (G.t - G.lang_last < 1.5f) ? G.lang_streak + 1 : 1;
+    G.lang_last = G.t;
+    if (G.lang_streak >= 9) {
+        g_lang = LANG_KON;
+        G.lang_streak = 0;
+        sfx(6);
+    } else if (g_lang >= LANG_VISIBLE - 1) {
+        g_lang = LANG_PT;
+    } else {
+        g_lang++;
+    }
+    G.lang_banner = 1.6f;
+}
 void kf_get_bests(int out[3]) { for (int i = 0; i < 3; i++) out[i] = G.bests[i]; }
 void kf_set_bests(const int in[3]) { for (int i = 0; i < 3; i++) G.bests[i] = in[i] > 0 ? in[i] : 0; }
 int kf_game_score(void) { return game_score(); }
@@ -163,6 +185,7 @@ void kf_update(float dt)
     if (dt > 0.05f) dt = 0.05f;
     G.t += dt;
     if (G.banner > 0.f) G.banner -= dt;
+    if (G.lang_banner > 0.f) G.lang_banner -= dt;
 
     /* câmera lenta suaviza o ritmo do mundo; a velocidade visual acompanha o fator do jogo */
     {
@@ -727,24 +750,29 @@ static void draw_hud(uint32_t *fb)
     char buf[48];
     int total = (int)G.t;
     snprintf(buf, sizeof buf, "%02d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60);
-    draw_text_shadow(fb, 6, 5, 1, RGB(200, 190, 255), "TEMPO DE VOO");
+    draw_text_shadow(fb, 6, 5, 1, RGB(200, 190, 255), tr(T_FLIGHT));
     draw_text_shadow(fb, 6, 12, 2, RGB(255, 255, 255), buf);
 
     int cl = (int)(G.t * 1.37f);
-    snprintf(buf, sizeof buf, "%d.%02d ANOS-LUZ", cl / 100, cl % 100);
+    snprintf(buf, sizeof buf, tr(T_LY), cl / 100, cl % 100);
     draw_text_shadow(fb, KF_W - 6 - text_w(buf, 1), 5, 1, RGB(200, 190, 255), buf);
-    draw_text_shadow(fb, KF_W - 6 - text_w(ST->name, 1), 12, 1, ST->trail[2], ST->name);
+    draw_text_shadow(fb, KF_W - 6 - text_w(style_name(G.style), 1), 12, 1, ST->trail[2], style_name(G.style));
 
-    const char *hint = "X ESTILO  QUADRADO PAUSA  TRIANGULO CREDITOS  O SAIR";
+    char hbuf[96];
+    const char *hint = tr(T_HINT_WALK_TOUCH);
+    if (g_kind != KF_IN_TOUCH) {
+        snprintf(hbuf, sizeof hbuf, tr(T_HINT_WALK), ctl(CT_CONFIRM), ctl(CT_PAUSE), ctl(CT_CREDITS), ctl(CT_BACK));
+        hint = hbuf;
+    }
     draw_text_shadow(fb, (KF_W - text_w(hint, 1)) / 2, KF_H - 9, 1, RGB(160, 150, 210), hint);
 
     if (G.banner > 0.f) {
-        snprintf(buf, sizeof buf, "ESTILO: %s", ST->name);
+        snprintf(buf, sizeof buf, tr(T_STYLE_B), style_name(G.style));
         draw_text_center(fb, 26, 2, ST->trail[1], buf);
-        snprintf(buf, sizeof buf, "%d DE %d", G.style + 1, NSTYLES);
+        snprintf(buf, sizeof buf, tr(T_STYLE_N), G.style + 1, NSTYLES);
         draw_text_center(fb, 40, 1, RGB(220, 215, 255), buf);
     }
-    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), "PAUSA");
+    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), tr(T_PAUSE));
 }
 
 static void draw_credits(uint32_t *fb)
@@ -755,12 +783,16 @@ static void draw_credits(uint32_t *fb)
     for (int x = x0; x < x1; x++) { put(fb, x, y0, RGB(150, 110, 255)); put(fb, x, y1 - 1, RGB(150, 110, 255)); }
     for (int y = y0; y < y1; y++) { put(fb, x0, y, RGB(150, 110, 255)); put(fb, x1 - 1, y, RGB(150, 110, 255)); }
 
-    draw_text_center(fb, 28, 2, RGB(255, 190, 90), "KITSUNE FLY");
-    draw_text_center(fb, 46, 1, RGB(200, 190, 255), "UM APP FEITO COM CARINHO POR");
-    draw_text_center(fb, 56, 2, RGB(255, 255, 255), "MR.KITSUNE9");
-    draw_text_center(fb, 76, 1, RGB(200, 190, 255), "RAPOSAS, MUSICAS E CODIGO ORIGINAIS");
-    draw_text_center(fb, 86, 1, RGB(200, 190, 255), "INSPIRADO NO CLIMA DOS MEMES VOADORES");
-    draw_text_center(fb, 100, 1, RGB(140, 130, 190), "TRIANGULO FECHA");
+    char cb[64];
+    draw_text_center(fb, 26, 2, RGB(255, 190, 90), "KON-KON KITSUNE");
+    draw_text_center(fb, 44, 1, RGB(200, 190, 255), tr(T_CR_1));
+    draw_text_center(fb, 53, 2, RGB(255, 255, 255), "MR.KITSUNE9");
+    draw_text_center(fb, 72, 1, RGB(200, 190, 255), tr(T_CR_2));
+    draw_text_center(fb, 81, 1, RGB(200, 190, 255), tr(T_CR_3));
+    snprintf(cb, sizeof cb, tr(T_CR_LANG), ctl(CT_LANG));
+    draw_text_center(fb, 94, 1, RGB(255, 226, 110), cb);
+    snprintf(cb, sizeof cb, tr(T_CR_CLOSE), ctl(CT_CREDITS));
+    draw_text_center(fb, 104, 1, RGB(140, 130, 190), cb);
 }
 
 /* ------------------------------------------------------------------ */
@@ -875,17 +907,17 @@ static void draw_game_hud(uint32_t *fb)
 
     if (G.gs == GS_PLAY || G.gs == GS_OVER) {
         snprintf(buf, sizeof buf, "%05d", game_score());
-        draw_text_shadow(fb, 6, 5, 1, dim, "PONTOS");
+        draw_text_shadow(fb, 6, 5, 1, dim, tr(T_PTS));
         draw_text_shadow(fb, 6, 12, 2, RGB(255, 255, 255), buf);
-        snprintf(buf, sizeof buf, "FASE %d", G.level);
+        snprintf(buf, sizeof buf, tr(T_LVL), G.level);
         draw_text_shadow(fb, (KF_W - text_w(buf, 1)) / 2, 5, 1, dim, buf);
         for (int i = 0; i < G.lives && i < 5; i++) draw_heart(fb, KF_W - 13 - i * 9, 5, RGB(255, 96, 140));
-        snprintf(buf, sizeof buf, "ESTRELAS %d", G.orbs);
+        snprintf(buf, sizeof buf, tr(T_STARS), G.orbs);
         draw_text_shadow(fb, KF_W - 6 - text_w(buf, 1), 14, 1, RGB(255, 226, 110), buf);
         if (G.gs == GS_PLAY) {
             /* medidor de velocidade */
             float f = game_factor();
-            snprintf(buf, sizeof buf, "VELOCIDADE %d.%dX", (int)f, ((int)(f * 10.f)) % 10);
+            snprintf(buf, sizeof buf, tr(T_SPEED), (int)f, ((int)(f * 10.f)) % 10);
             draw_text_shadow(fb, 6, 23, 1, dim, buf);
             float fill = clampf((f - 1.f) / (DF.cap - 1.f), 0.f, 1.f);
             const uint32_t bc = lerp_c(RGB(110, 255, 170), RGB(255, 90, 90), fill);
@@ -909,54 +941,69 @@ static void draw_game_hud(uint32_t *fb)
         }
     }
     if (G.gs == GS_PLAY) {
-        const char *hint = "DIRECIONAL MOVE   QUADRADO PAUSA   O SAIR";
+        char hbuf[96];
+        const char *hint = tr(T_HINT_PLAY_TOUCH);
+        if (g_kind != KF_IN_TOUCH) {
+            snprintf(hbuf, sizeof hbuf, tr(T_HINT_PLAY), move_name(), ctl(CT_PAUSE), ctl(CT_BACK));
+            hint = hbuf;
+        }
         draw_text_shadow(fb, (KF_W - text_w(hint, 1)) / 2, KF_H - 9, 1, faint, hint);
         if (G.lvl_banner > 0.f) {
-            snprintf(buf, sizeof buf, "FASE %d", G.level);
+            snprintf(buf, sizeof buf, tr(T_LVL), G.level);
             draw_text_center(fb, 44, 2, ST->trail[1], buf);
         }
     }
     if (G.banner > 0.f) {
-        snprintf(buf, sizeof buf, "ESTILO: %s", ST->name);
+        snprintf(buf, sizeof buf, tr(T_STYLE_B), style_name(G.style));
         draw_text_center(fb, 26, 1, ST->trail[1], buf);
     }
 
     if (G.gs == GS_TITLE) {
+        char b2[96];
         panel(fb, 28, 16, 212, 124);
-        draw_text_center(fb, 22, 2, RGB(255, 190, 90), "KITSUNE A DERIVA");
-        draw_text_center(fb, 41, 1, dim, "VOCE SE PERDEU NO ESPACO!");
-        draw_text_center(fb, 51, 1, RGB(255, 255, 255), "COLETE AS ESTRELAS E DESVIE");
-        snprintf(buf, sizeof buf, "DOS ASTEROIDES. VOCE TEM %d VIDAS.", DF.lives);
+        draw_text_center(fb, 22, 2, RGB(255, 190, 90), tr(T_GAME_TITLE));
+        draw_text_center(fb, 41, 1, dim, tr(T_G1));
+        draw_text_center(fb, 51, 1, RGB(255, 255, 255), tr(T_G2));
+        snprintf(buf, sizeof buf, tr(T_G3), DF.lives);
         draw_text_center(fb, 59, 1, RGB(255, 255, 255), buf);
-        draw_text_center(fb, 69, 1, dim, "ANALOGICO OU DIRECIONAL MOVE");
-        draw_text_center(fb, 77, 1, dim, "CORACAO: VIDA EXTRA");
-        draw_text_center(fb, 85, 1, dim, "ITENS: ESCUDO IMA X2 TEMPO FOGO");
-        snprintf(buf, sizeof buf, "< %s >", DF.name);
+        draw_text_center(fb, 69, 1, dim, tr(g_kind == KF_IN_TOUCH ? T_MOVE_TOUCH : (g_kind == KF_IN_KEYS ? T_MOVE_KEYS : T_MOVE_PAD)));
+        draw_text_center(fb, 77, 1, dim, tr(T_HEART));
+        draw_text_center(fb, 85, 1, dim, tr(T_ITEMS));
+        snprintf(buf, sizeof buf, "< %s >", diff_name(G.dif));
         draw_text_center(fb, 94, 1, DF.col, buf);
-        draw_text_center(fb, 101, 1, faint, "L1 R1 DIFICULDADE");
+        snprintf(b2, sizeof b2, tr(T_DIF_HINT), ctl(CT_LR));
+        draw_text_center(fb, 101, 1, faint, b2);
         if (G.bests[G.dif] > 0) {
-            snprintf(buf, sizeof buf, "RECORDE: %d", G.bests[G.dif]);
+            snprintf(buf, sizeof buf, tr(T_BEST), G.bests[G.dif]);
             draw_text_center(fb, 108, 1, RGB(255, 226, 110), buf);
         }
-        draw_text_center(fb, 115, 1, (((int)(G.t * 2.f)) & 1) ? RGB(255, 255, 255) : RGB(255, 190, 90), "X COMECAR  CIRCULO VOLTAR");
+        if (g_kind == KF_IN_TOUCH) snprintf(b2, sizeof b2, "%s", tr(T_START_TOUCH));
+        else snprintf(b2, sizeof b2, tr(T_START), ctl(CT_CONFIRM), ctl(CT_BACK));
+        draw_text_center(fb, 115, 1, (((int)(G.t * 2.f)) & 1) ? RGB(255, 255, 255) : RGB(255, 190, 90), b2);
     }
     if (G.gs == GS_OVER) {
         panel(fb, 40, 24, 200, 114);
-        draw_text_center(fb, 31, 3, RGB(255, 110, 120), "FIM DE JOGO");
-        snprintf(buf, sizeof buf, "PONTOS: %d", game_score());
+        draw_text_center(fb, 31, 3, RGB(255, 110, 120), tr(T_OVER));
+        snprintf(buf, sizeof buf, tr(T_SCORE), game_score());
         draw_text_center(fb, 54, 2, RGB(255, 255, 255), buf);
         if (G.newbest) {
-            draw_text_center(fb, 72, 1, RGB(255, 226, 110), "NOVO RECORDE!");
+            draw_text_center(fb, 72, 1, RGB(255, 226, 110), tr(T_NEWBEST));
         } else {
-            snprintf(buf, sizeof buf, "RECORDE: %d", G.bests[G.dif]);
+            snprintf(buf, sizeof buf, tr(T_BEST), G.bests[G.dif]);
             draw_text_center(fb, 72, 1, dim, buf);
         }
-        snprintf(buf, sizeof buf, "< %s >  L1 R1", DF.name);
+        snprintf(buf, sizeof buf, "< %s >  %s", diff_name(G.dif), ctl(CT_LR));
         draw_text_center(fb, 82, 1, DF.col, buf);
-        draw_text_center(fb, 94, 1, RGB(255, 255, 255), "X JOGAR DE NOVO");
-        draw_text_center(fb, 104, 1, faint, "CIRCULO VOLTAR");
+        if (g_kind == KF_IN_TOUCH) {
+            draw_text_center(fb, 94, 1, RGB(255, 255, 255), tr(T_AGAIN_TOUCH));
+        } else {
+            snprintf(buf, sizeof buf, tr(T_AGAIN), ctl(CT_CONFIRM));
+            draw_text_center(fb, 94, 1, RGB(255, 255, 255), buf);
+            snprintf(buf, sizeof buf, tr(T_BACKTXT), ctl(CT_BACK));
+            draw_text_center(fb, 104, 1, faint, buf);
+        }
     }
-    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), "PAUSA");
+    if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), tr(T_PAUSE));
 }
 
 void kf_render(uint32_t *fb)
@@ -996,4 +1043,87 @@ void kf_render(uint32_t *fb)
         draw_hud(fb);
         if (G.credits) draw_credits(fb);
     }
+    if (G.lang_banner > 0.f) {
+        char lb[48];
+        const int w = 120, x0 = (KF_W - w) / 2, y0 = 52;
+        for (int y = y0; y < y0 + 26; y++)
+            for (int x = x0; x < x0 + w; x++) blend(fb, x, y, RGB(10, 8, 30), 0.88f);
+        for (int x = x0; x < x0 + w; x++) { put(fb, x, y0, RGB(150, 110, 255)); put(fb, x, y0 + 25, RGB(150, 110, 255)); }
+        for (int y = y0; y < y0 + 26; y++) { put(fb, x0, y, RGB(150, 110, 255)); put(fb, x0 + w - 1, y, RGB(150, 110, 255)); }
+        snprintf(lb, sizeof lb, "%s", tr(T_LANGLABEL));
+        draw_text_center(fb, y0 + 5, 1, RGB(200, 190, 255), lb);
+        draw_text_center(fb, y0 + 13, 1, RGB(255, 226, 110), LANG_NAME[g_lang]);
+    }
 }
+
+#ifdef KF_TEST
+static int t_chk(const char *what, const char *txt, int scale, int limit, int l, int k)
+{
+    if (!txt || !txt[0]) { printf("texto vazio: %s (lang %d)\n", what, l); return 1; }
+    int bad = 0;
+    for (const char *q = txt; *q; q++)
+        if (!strchr(GCH, *q) && !(*q >= 'a' && *q <= 'z')) { printf("lang %d: caractere %c nao existe na fonte: %s\n", l, *q, txt); bad++; break; }
+    int px = ((int)strlen(txt) * 4 - 1) * scale;
+    if (px > limit) { printf("lang %d dispositivo %d: largo demais (%d px, limite %d) [%s]: %s\n", l, k, px, limit, what, txt); bad++; }
+    return bad;
+}
+
+/* só para testes: confere todos os textos de todos os idiomas e dispositivos (nada vazio, tudo cabe na tela). Devolve o nº de problemas. */
+int kf_test_text(void)
+{
+    int bad = 0;
+    char b[160];
+    const int sl = g_lang, sk = g_kind;
+    for (int l = 0; l < LANG_COUNT; l++)
+        for (int k = 0; k < KF_IN_COUNT; k++) {
+            g_lang = l; g_kind = k;
+            for (int id = 0; id < T_COUNT; id++)
+                if (!TXT[l][id] || !TXT[l][id][0]) { printf("texto vazio: lang %d id %d\n", l, id); bad++; }
+            /* textos fixos (sem %s) */
+            bad += t_chk("pausa", tr(T_PAUSE), 2, 236, l, k);
+            bad += t_chk("flight", tr(T_FLIGHT), 1, 110, l, k);
+            bad += t_chk("walk touch", tr(T_HINT_WALK_TOUCH), 1, 236, l, k);
+            bad += t_chk("cr1", tr(T_CR_1), 1, 192, l, k);
+            bad += t_chk("cr2", tr(T_CR_2), 1, 192, l, k);
+            bad += t_chk("cr3", tr(T_CR_3), 1, 192, l, k);
+            bad += t_chk("play touch", tr(T_HINT_PLAY_TOUCH), 1, 236, l, k);
+            bad += t_chk("titulo", tr(T_GAME_TITLE), 2, 184, l, k);
+            bad += t_chk("g1", tr(T_G1), 1, 184, l, k);
+            bad += t_chk("g2", tr(T_G2), 1, 184, l, k);
+            snprintf(b, sizeof b, tr(T_G3), 3); bad += t_chk("g3", b, 1, 184, l, k);
+            bad += t_chk("mv pad", tr(T_MOVE_PAD), 1, 184, l, k);
+            bad += t_chk("mv keys", tr(T_MOVE_KEYS), 1, 184, l, k);
+            bad += t_chk("mv touch", tr(T_MOVE_TOUCH), 1, 184, l, k);
+            bad += t_chk("heart", tr(T_HEART), 1, 184, l, k);
+            bad += t_chk("items", tr(T_ITEMS), 1, 184, l, k);
+            bad += t_chk("start touch", tr(T_START_TOUCH), 1, 184, l, k);
+            bad += t_chk("over", tr(T_OVER), 3, 160, l, k);
+            bad += t_chk("newbest", tr(T_NEWBEST), 1, 160, l, k);
+            bad += t_chk("again touch", tr(T_AGAIN_TOUCH), 1, 160, l, k);
+            bad += t_chk("idioma", tr(T_LANGLABEL), 1, 116, l, k);
+            bad += t_chk("idioma nome", LANG_NAME[l], 1, 116, l, k);
+            /* textos montados com os nomes dos botões do dispositivo */
+            snprintf(b, sizeof b, tr(T_HINT_WALK), ctl(CT_CONFIRM), ctl(CT_PAUSE), ctl(CT_CREDITS), ctl(CT_BACK));
+            bad += t_chk("walk", b, 1, 232, l, k);
+            snprintf(b, sizeof b, tr(T_HINT_PLAY), move_name(), ctl(CT_PAUSE), ctl(CT_BACK));
+            bad += t_chk("play", b, 1, 232, l, k);
+            snprintf(b, sizeof b, tr(T_CR_CLOSE), ctl(CT_CREDITS)); bad += t_chk("cr close", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_CR_LANG), ctl(CT_LANG)); bad += t_chk("cr lang", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_DIF_HINT), ctl(CT_LR)); bad += t_chk("dif hint", b, 1, 184, l, k);
+            snprintf(b, sizeof b, tr(T_START), ctl(CT_CONFIRM), ctl(CT_BACK)); bad += t_chk("start", b, 1, 184, l, k);
+            snprintf(b, sizeof b, tr(T_AGAIN), ctl(CT_CONFIRM)); bad += t_chk("again", b, 1, 160, l, k);
+            snprintf(b, sizeof b, tr(T_BACKTXT), ctl(CT_BACK)); bad += t_chk("back", b, 1, 160, l, k);
+            snprintf(b, sizeof b, "< %s >  %s", diff_name(2), ctl(CT_LR)); bad += t_chk("over dif", b, 1, 160, l, k);
+            for (int i = 0; i < 7; i++) {
+                snprintf(b, sizeof b, tr(T_STYLE_B), style_name(i)); bad += t_chk("style banner", b, 2, 236, l, k);
+            }
+            snprintf(b, sizeof b, tr(T_STYLE_N), 7, 7); bad += t_chk("style n", b, 1, 236, l, k);
+            snprintf(b, sizeof b, tr(T_LY), 9999, 99); bad += t_chk("ly", b, 1, 110, l, k);
+            snprintf(b, sizeof b, tr(T_SPEED), 4, 0); bad += t_chk("speed", b, 1, 110, l, k);
+            snprintf(b, sizeof b, tr(T_STARS), 999); bad += t_chk("stars", b, 1, 110, l, k);
+            snprintf(b, sizeof b, tr(T_LVL), 99); bad += t_chk("lvl", b, 1, 110, l, k);
+        }
+    g_lang = sl; g_kind = sk;
+    return bad;
+}
+#endif

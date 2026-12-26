@@ -53,7 +53,7 @@ SFO     := sce_sys/param.sfo
 
 all: $(CONTENT_ID).pkg
 
-$(INTDIR)/%.o: %.c kitsune_core.h kitsune_core_2.inc ps4_video.h body_sprites.h
+$(INTDIR)/%.o: %.c kitsune_core.h kitsune_core_2.inc kitsune_text.inc ps4_video.h body_sprites.h
 	@mkdir -p $(INTDIR)
 	$(CC) $(CFLAGS) -o $@ $<
 

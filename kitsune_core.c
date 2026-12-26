@@ -4,6 +4,7 @@
  */
 #include "kitsune_core.h"
 #include "body_sprites.h"
+#include "kitsune_text.inc"
 
 #include <math.h>
 #include <stdio.h>
@@ -410,7 +411,8 @@ typedef struct { float x, y, vx, vy, life, maxlife; uint32_t c; } Fx;  /* faísc
 typedef struct { float x, y, len, spd; } SLine;                    /* linha de velocidade */
 
 static struct {
-    float t, banner;
+    float t, banner, lang_banner, lang_last;
+    int lang_streak;
     int style, pending, credits, paused;
     float spark_acc;
     uint32_t rng;
@@ -605,13 +607,14 @@ void kf_audio(int16_t *out, int frames)
 /* ------------------------------------------------------------------ */
 /* Texto: fonte 3x5 (letras sem acento)                               */
 /* ------------------------------------------------------------------ */
-static const char GCH[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.- !,";
+static const char GCH[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.- !,<>/?+%'";
 static const char *GLY[] = {
     "25755", "65656", "34443", "65556", "74647", "74644", "34553", "55755", "72227",
     "11152", "55655", "44447", "57755", "65555", "25552", "65644", "25573", "65655",
     "34216", "72222", "55557", "55552", "55775", "55255", "55222", "71247",
     "75557", "26227", "61247", "61216", "55711", "74616", "34757", "71222", "75757", "75716",
     "02020", "00002", "00700", "00000", "22202", "00024",
+    "12421", "42124", "11244", "61202", "02720", "51245", "22000",
 };
 
 static inline void put(uint32_t *fb, int x, int y, uint32_t c)

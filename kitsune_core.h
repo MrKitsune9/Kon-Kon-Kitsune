@@ -34,6 +34,13 @@ void kf_set_input(float dx, float dy);   /* -1..1, chamar todo quadro */
 int  kf_difficulty_step(int dir);        /* L1/R1 no título e no fim de jogo: 1 se usou o botão */
 void kf_get_bests(int out[3]);           /* recordes (fácil, normal, difícil) para o front-end salvar */
 void kf_set_bests(const int in[3]);      /* ...e carregar na abertura */
+enum { KF_LANG_PT, KF_LANG_EN, KF_LANG_ES, KF_LANG_FR, KF_LANG_KON };
+enum { KF_INPUT_KEYS, KF_INPUT_PS, KF_INPUT_XBOX, KF_INPUT_NINTENDO, KF_INPUT_TOUCH };
+void kf_set_input_kind(int kind);        /* qual dispositivo está em uso (muda os nomes dos botões na tela) */
+void kf_set_language(int lang);
+int  kf_get_language(void);
+int  kf_language_from_code(const char *code);   /* "pt-BR", "en", "es"... -> KF_LANG_* */
+void kf_next_language(void);             /* botão de idioma (9 toques seguidos = segredo) */
 int  kf_difficulty(void);                /* 0 fácil, 1 normal, 2 difícil */
 void kf_game_action(void);               /* X: começar / jogar de novo */
 int  kf_game_score(void);
@@ -41,7 +48,8 @@ void kf_game_info(int *score, int *lives, int *level, int *orbs);
 #ifdef KF_TEST
 void kf_test_set_game(int lives, int orbs);   /* só para testes: -1 mantém o valor */
 void kf_test_items(void);                     /* só para testes: liga todos os poderes e põe um de cada item na tela */
-int  kf_test_powers(void);                    /* só para testes: quantos poderes estão ativos (0..4) */
+int  kf_test_powers(void);
+int  kf_test_text(void);                      /* só para testes: confere os textos dos idiomas (0 = tudo certo) */                    /* só para testes: quantos poderes estão ativos (0..4) */
 #endif
 
 void kf_toggle_credits(void);

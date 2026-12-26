@@ -5,7 +5,7 @@
  *
  * Controle: X = proximo estilo (ou acao no jogo)   L1/R1 = trocar estilo
  *           Quadrado = pausa   Triangulo = creditos   Options = minigame
- *           Circulo = sair do minigame / sair do app
+ *           Circulo = sair do minigame / sair do app   L2 = trocar o idioma
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -29,6 +29,7 @@ int sceAudioOutInit(void);
 int sceAudioOutOpen(int userId, int type, int index, unsigned len, unsigned freq, unsigned param);
 int sceAudioOutOutput(int handle, const void *buf);
 int sceSystemServiceLoadExec(const char *path, char *const argv[]);
+int sceSystemServiceParamGetInt(int paramId, int *value);   /* paramId 1 = idioma do console */
 
 /* log de diagnostico: /data/kitsune-fly.log */
 void klog_ext(const char *msg)
@@ -42,6 +43,7 @@ void klog_ext(const char *msg)
 #define BTN_RIGHT    0x0020u
 #define BTN_DOWN     0x0040u
 #define BTN_LEFT     0x0080u
+#define BTN_L2       0x0100u
 #define BTN_L1       0x0400u
 #define BTN_R1       0x0800u
 #define BTN_TRIANGLE 0x1000u
@@ -140,6 +142,19 @@ int main(void)
     }
 
     kf_init();
+    kf_set_input_kind(KF_INPUT_PS);
+    {   /* idioma do console: 2 FR, 3 ES, 7 e 17 PT, 20 ES-LA, 22 FR-CA; o resto cai no inglês */
+        int sl = -1, lang = KF_LANG_EN;
+        if (sceSystemServiceParamGetInt(1, &sl) == 0) {
+            if (sl == 7 || sl == 17) lang = KF_LANG_PT;
+            else if (sl == 3 || sl == 20) lang = KF_LANG_ES;
+            else if (sl == 2 || sl == 22) lang = KF_LANG_FR;
+        }
+        kf_set_language(lang);
+        char lb[64];
+        snprintf(lb, sizeof lb, "idioma do console: %d -> %d", sl, lang);
+        klog_ext(lb);
+    }
     klog_ext("kf_init ok");
 
     pthread_t th;
@@ -173,6 +188,7 @@ int main(void)
         if (pressed & BTN_R1) { if (!kf_difficulty_step(1)) kf_next_style(); }
         if (pressed & BTN_L1) { if (!kf_difficulty_step(-1)) kf_prev_style(); }
         if (pressed & BTN_SQUARE) kf_toggle_pause();
+        if (pressed & BTN_L2) kf_next_language();
         if ((pressed & BTN_TRIANGLE) && !kf_in_game()) kf_toggle_credits();
         if (pressed & BTN_CIRCLE) { if (kf_in_game()) kf_toggle_game(); else g_quit = 1; }
         if (!kf_in_game()) {

@@ -53,10 +53,19 @@ O contorno escuro é feito sozinho.
 | Mover (no jogo) | setas ou WASD | direcional ou analógico | arrastar na metade esquerda |
 | Começar / jogar de novo | Z ou Espaço | X | tocar na tela |
 | Dificuldade (título / fim) | Q / E | L1 / R1 | botões `<` `>` |
+| Idioma | L | L2 (PS4) · Back/Share (controle no PC) | botão do globo |
 | Voltar / sair | ESC | Círculo | botão voltar do Android |
 | Tela cheia (PC) | F11 ou Alt+Enter | | |
 
-Os recordes (um por dificuldade) são salvos no PC e no Android.
+Os textos na tela mostram os botões do aparelho que você está usando: no teclado aparecem as teclas
+(Z, C, V, ESC), no controle do PlayStation aparecem X, Quadrado, Triângulo e Círculo, no de Xbox
+aparecem A, B, X e Y, e no celular os botões de toque. Ao trocar de aparelho, a tela muda na hora.
+
+**Idiomas:** português, inglês, espanhol e francês (o do sistema ou do console é escolhido sozinho; o
+botão de idioma troca). Os textos ficam em `kitsune_text.inc`, uma linha por texto: é só copiar uma
+coluna e traduzir para adicionar outro idioma.
+
+Os recordes (um por dificuldade) e o idioma são salvos no PC e no Android.
 
 ## Minigame escondido: Kitsune à Deriva
 
@@ -115,6 +124,7 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 ## Arquivos
 
 - `kitsune_core.c/.h` + `kitsune_core_2.inc`: raposa, estilos, música, cenário, minigame e desenho (não depende de plataforma; o `.inc` é a segunda metade do mesmo arquivo)
+- `kitsune_text.inc`: todos os textos da tela (idiomas) e os nomes dos botões de cada aparelho
 - `body_sprites.h`: os desenhos dos corpos, em letras (um caractere = um pixel); dá para redesenhar
 - `main_sdl.c`: Windows, Linux e Android (SDL2, teclado, controle e toque)
 - `main_ps4.c`, `ps4_video.c/.h`, `Makefile`: PS4

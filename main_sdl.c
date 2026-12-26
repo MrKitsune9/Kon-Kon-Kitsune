@@ -8,6 +8,7 @@
  *   L1 / R1 (ou Q / E) ........... estilo anterior / próximo (no título: dificuldade)
  *   C / Quadrado ................. pausa      V / Triângulo ... créditos
  *   G / Enter / Options .......... abre e fecha o minigame escondido
+ *   L / Back (controle) .......... troca o idioma (PT, EN, ES, FR)
  *   F11 / Alt+Enter .............. tela cheia   ESC / Círculo .. voltar ou sair
  *
  * Toque (Android): botões na parte de baixo da tela; no jogo, arraste o dedo
@@ -39,6 +40,7 @@ static SDL_AudioDeviceID dev;
 /* ------------------------------------------------------------------ */
 static char save_path[1024];
 static int saved_bests[3];
+static int saved_lang = -1;
 
 static void bests_load(void)
 {
@@ -48,11 +50,13 @@ static void bests_load(void)
     SDL_free(pref);
     FILE *f = fopen(save_path, "r");
     if (!f) return;
-    int b[3] = { 0, 0, 0 };
-    if (fscanf(f, "%d %d %d", &b[0], &b[1], &b[2]) == 3) {
+    int b[3] = { 0, 0, 0 }, lang = -1;
+    int n = fscanf(f, "%d %d %d %d", &b[0], &b[1], &b[2], &lang);
+    if (n >= 3) {
         kf_set_bests(b);
         memcpy(saved_bests, b, sizeof b);
     }
+    if (n == 4 && lang >= 0 && lang <= KF_LANG_KON) { kf_set_language(lang); saved_lang = lang; }
     fclose(f);
 }
 
@@ -61,12 +65,14 @@ static void bests_save_if_changed(void)
     if (!save_path[0]) return;
     int b[3];
     kf_get_bests(b);
-    if (!memcmp(b, saved_bests, sizeof b)) return;
+    const int lang = kf_get_language();
+    if (!memcmp(b, saved_bests, sizeof b) && lang == saved_lang) return;
     FILE *f = fopen(save_path, "w");
     if (!f) return;
-    fprintf(f, "%d %d %d\n", b[0], b[1], b[2]);
+    fprintf(f, "%d %d %d %d\n", b[0], b[1], b[2], lang);
     fclose(f);
     memcpy(saved_bests, b, sizeof b);
+    saved_lang = lang;
 }
 
 /* ------------------------------------------------------------------ */
@@ -92,10 +98,10 @@ static float clamp1(float v) { return v < -1.f ? -1.f : (v > 1.f ? 1.f : v); }
 /* ------------------------------------------------------------------ */
 /* Controles na tela (toque)                                           */
 /* ------------------------------------------------------------------ */
-enum { B_PREV, B_GAME, B_PAUSE, B_CREDITS, B_NEXT, NBTN };
+enum { B_PREV, B_GAME, B_PAUSE, B_CREDITS, B_LANG, B_NEXT, NBTN };
 #define BW_ 16
 #define BH_ 14
-static const int BX[NBTN] = { 4, 88, 112, 136, KF_W - 4 - BW_ };
+static const int BX[NBTN] = { 4, 88, 112, 136, 160, KF_W - 4 - BW_ };
 #define BY (KF_H - 4 - BH_)
 
 /* ícones 7x7 */
@@ -104,10 +110,29 @@ static const char *const ICON[NBTN][7] = {
     { ".#...#.", "#######", "#.#.#.#", "#######", "#.....#", "#.###.#", ".#####." },    /* joystick/jogo (caricatura) */
     { "..#.#..", "..#.#..", "..#.#..", "..#.#..", "..#.#..", "..#.#..", "..#.#.." },   /* pausa */
     { "..###..", ".#...#.", "....#..", "...#...", "...#...", ".......", "...#..." },   /* ? (créditos) */
+    { "..###..", ".#.#.#.", "#..#..#", "#######", "#..#..#", ".#.#.#.", "..###.." },   /* idioma (globo) */
     { "..#....", "..##...", "..###..", "..#####", "..###..", "..##...", "..#...." },   /* > */
 };
 
-static int touch_seen;
+static int cur_kind = KF_INPUT_KEYS;     /* dispositivo em uso: muda os nomes dos botões na tela */
+static void set_kind(int k)
+{
+    if (k == cur_kind) return;
+    cur_kind = k;
+    kf_set_input_kind(k);
+}
+
+static int pad_kind(SDL_GameController *c)
+{
+    switch (c ? SDL_GameControllerGetType(c) : SDL_CONTROLLER_TYPE_UNKNOWN) {
+    case SDL_CONTROLLER_TYPE_PS3: case SDL_CONTROLLER_TYPE_PS4: case SDL_CONTROLLER_TYPE_PS5:
+        return KF_INPUT_PS;
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+        return KF_INPUT_NINTENDO;
+    default:
+        return KF_INPUT_XBOX;
+    }
+}
 static SDL_FingerID stick_id = -1;
 static float stick_x0, stick_y0, stick_x, stick_y;   /* em pixels da janela */
 static float stick_ix, stick_iy;
@@ -129,7 +154,7 @@ static void to_logical(SDL_Renderer *ren, SDL_Window *win, float nx, float ny, f
 
 static void draw_overlay(SDL_Renderer *ren, SDL_Window *win)
 {
-    if (!touch_seen) return;
+    if (cur_kind != KF_INPUT_TOUCH) return;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     const int base_a = kf_in_game() ? 70 : 120;
     for (int b = 0; b < NBTN; b++) {
@@ -177,6 +202,7 @@ static void button_action(int b)
     case B_GAME: kf_toggle_game(); break;
     case B_PAUSE: kf_toggle_pause(); break;
     case B_CREDITS: kf_toggle_credits(); break;
+    case B_LANG: kf_next_language(); break;
     default: break;
     }
 }
@@ -186,7 +212,7 @@ static void touch_event(SDL_Renderer *ren, SDL_Window *win, const SDL_Event *e)
     int w, h;
     SDL_GetWindowSize(win, &w, &h);
     float px = e->tfinger.x * (float)w, py = e->tfinger.y * (float)h;
-    touch_seen = 1;
+    set_kind(KF_INPUT_TOUCH);
 
     if (e->type == SDL_FINGERDOWN) {
         float lx, ly;
@@ -292,6 +318,15 @@ int main(int argc, char **argv)
     if (!tex) { fprintf(stderr, "textura: %s\n", SDL_GetError()); return 1; }
 
     kf_init();
+#ifdef __ANDROID__
+    cur_kind = KF_INPUT_TOUCH;               /* celular: começa com os botões de toque na tela */
+    kf_set_input_kind(KF_INPUT_TOUCH);
+#endif
+    {   /* idioma: o do sistema; se o jogador já escolheu outro, bests_load() sobrescreve */
+        SDL_Locale *loc = SDL_GetPreferredLocales();
+        kf_set_language(loc && loc[0].language ? kf_language_from_code(loc[0].language) : KF_LANG_EN);
+        if (loc) SDL_free(loc);
+    }
     bests_load();
     set_window_icon(win);
     SDL_ShowCursor(SDL_DISABLE);
@@ -353,7 +388,7 @@ int main(int argc, char **argv)
                 break;
             }
             case SDL_CONTROLLERBUTTONDOWN:
-                touch_seen = 0;
+                set_kind(pad_kind(SDL_GameControllerFromInstanceID(e.cbutton.which)));
                 switch (e.cbutton.button) {
                 case SDL_CONTROLLER_BUTTON_A:              /* X */
                     if (kf_in_game()) kf_game_action(); else kf_next_style();
@@ -372,12 +407,13 @@ int main(int argc, char **argv)
                     break;
                 case SDL_CONTROLLER_BUTTON_B: do_back(); break;                /* Círculo */
                 case SDL_CONTROLLER_BUTTON_START: kf_toggle_game(); break;    /* Options */
+                case SDL_CONTROLLER_BUTTON_BACK: kf_next_language(); break;   /* Share / Select / Back */
                 default: break;
                 }
                 break;
             case SDL_KEYDOWN:
                 if (e.key.repeat) break;
-                touch_seen = 0;
+                set_kind(KF_INPUT_KEYS);
                 switch (e.key.keysym.sym) {
                 case SDLK_z: case SDLK_SPACE:
                     if (kf_in_game()) kf_game_action(); else kf_next_style();
@@ -389,6 +425,7 @@ int main(int argc, char **argv)
                 case SDLK_c: kf_toggle_pause(); break;
                 case SDLK_v: if (!kf_in_game()) kf_toggle_credits(); break;
                 case SDLK_g: kf_toggle_game(); break;
+                case SDLK_l: kf_next_language(); break;
                 case SDLK_RETURN:
                     if (e.key.keysym.mod & KMOD_ALT) {
                         Uint32 fl = SDL_GetWindowFlags(win);

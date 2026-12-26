@@ -37,6 +37,28 @@ static void save_scaled(const char *name, int scale)
 int main(void)
 {
     kf_init();
+    {   /* idiomas: textos completos, cabem na tela; e o ciclo / idioma secreto */
+        int bad = kf_test_text();
+        if (bad) { printf("ERRO: %d problema(s) nos textos\n", bad); return 1; }
+        kf_set_language(KF_LANG_PT);
+        for (int i = 0; i < 4; i++) kf_next_language();           /* PT>EN>ES>FR>PT */
+        if (kf_get_language() != KF_LANG_PT) { puts("ERRO: ciclo de idiomas"); return 1; }
+        for (int i = 0; i < 100; i++) kf_update(0.05f);            /* passa o tempo: a sequencia recomeca */
+        for (int i = 0; i < 8; i++) kf_next_language();
+        if (kf_get_language() == KF_LANG_KON) { puts("ERRO: idioma secreto abriu cedo"); return 1; }
+        kf_next_language();
+        if (kf_get_language() != KF_LANG_KON) { puts("ERRO: idioma secreto nao abriu com 9 toques"); return 1; }
+        kf_next_language();
+        if (kf_get_language() != KF_LANG_PT) { puts("ERRO: nao saiu do idioma secreto"); return 1; }
+        for (int l = 0; l < 5; l++)
+            for (int k = 0; k < 5; k++) {                          /* renderiza tudo: passeio, creditos, jogo */
+                kf_set_language(l); kf_set_input_kind(k);
+                kf_render(fb); kf_toggle_credits(); kf_render(fb); kf_toggle_credits();
+                kf_toggle_game(); kf_update(0.1f); kf_render(fb); kf_toggle_game();
+            }
+        kf_set_language(KF_LANG_EN); kf_set_input_kind(KF_INPUT_KEYS);
+        puts("idiomas: ok");
+    }
     int n = kf_style_count();
 
     /* folha de contato: 2 colunas, cada quadro em 2x */

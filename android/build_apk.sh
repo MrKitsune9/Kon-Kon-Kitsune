@@ -19,7 +19,7 @@ ln -s ../../../SDL "$PROJ/app/jni/SDL"        # (pasta do projeto)/app/jni/SDL -
 # nossos fontes
 SRC="$PROJ/app/jni/src"
 rm -f "$SRC"/*
-cp "$ROOT"/main_sdl.c "$ROOT"/kitsune_core.c "$ROOT"/kitsune_core_2.inc "$ROOT"/kitsune_core.h "$ROOT"/body_sprites.h "$SRC/"
+cp "$ROOT"/main_sdl.c "$ROOT"/kitsune_core.c "$ROOT"/kitsune_core_2.inc "$ROOT"/kitsune_text.inc "$ROOT"/kitsune_core.h "$ROOT"/body_sprites.h "$SRC/"
 cp "$ROOT/android/Android.mk" "$SRC/Android.mk"
 
 # nome, ícone, orientação

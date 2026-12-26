@@ -10,10 +10,10 @@ CFLAGS  ?= -O2 -Wall -Wextra
 test: test_host
 	./test_host
 
-test_host: test_host.c kitsune_core.c kitsune_core_2.inc kitsune_core.h
+test_host: test_host.c kitsune_core.c kitsune_core_2.inc kitsune_text.inc kitsune_core.h
 	$(CC) $(CFLAGS) -DKF_TEST -o $@ test_host.c kitsune_core.c -lm
 
-kon-kon-kitsune: main_sdl.c kitsune_core.c kitsune_core_2.inc kitsune_core.h
+kon-kon-kitsune: main_sdl.c kitsune_core.c kitsune_core_2.inc kitsune_text.inc kitsune_core.h
 	$(CC) $(CFLAGS) -o $@ main_sdl.c kitsune_core.c $$(sdl2-config --cflags --libs) -lm
 
 run: kon-kon-kitsune
