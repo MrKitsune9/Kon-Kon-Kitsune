@@ -204,7 +204,7 @@ int main(void)
         double now = now_s();
         float dt = (float)(now - prev);
         prev = now;
-        if (dt > 0.1f) dt = 0.1f;
+        if (dt > 0.25f) dt = 0.25f;
 
         double ta = now_s();
         pthread_mutex_lock(&g_lock);

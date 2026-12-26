@@ -173,6 +173,10 @@ int kf_test_powers(void)
 }
 #endif
 
+static void kf_step(float dt);
+
+/* Se o aparelho for lento e o quadro demorar, o tempo é dividido em passos de até 1/30 s:
+   o jogo continua na velocidade certa (só fica menos fluido), em vez de virar câmera lenta. */
 void kf_update(float dt)
 {
     if (G.pending >= 0) { apply_style(G.pending); G.pending = -1; }
@@ -182,6 +186,13 @@ void kf_update(float dt)
         if (!G.paused && (G.gs == GS_TITLE || G.gs == GS_OVER)) game_start();
     }
     if (G.paused) return;
+    if (dt > 0.25f) dt = 0.25f;
+    while (dt > 0.034f) { kf_step(0.033f); dt -= 0.033f; }
+    kf_step(dt);
+}
+
+static void kf_step(float dt)
+{
     if (dt > 0.05f) dt = 0.05f;
     G.t += dt;
     if (G.banner > 0.f) G.banner -= dt;
