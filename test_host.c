@@ -62,7 +62,7 @@ int main(void)
     {   /* segredos da comemoração de 1 milhão de views */
         #define FAIL(m) do { puts("ERRO: " m); return 1; } while (0)
         kf_init(); kf_set_language(KF_LANG_PT);
-        int ex[4]; kf_get_extra(ex);
+        int ex[KF_EXTRA_N]; kf_get_extra(ex);
         if (ex[0] != 0 || kf_secrets_found() != 0) FAIL("comeco sem segredos");
 
         /* codigo secreto (cima cima baixo baixo esq dir esq dir) libera a skin 1 milhao */
@@ -137,7 +137,7 @@ int main(void)
         int found = kf_secrets_found();
         if (found != 6) { printf("segredos achados: %d (esperado 6)\n", found); return 1; }
         kf_init(); kf_set_extra(ex);
-        int ex2[4]; kf_get_extra(ex2);
+        int ex2[KF_EXTRA_N]; kf_get_extra(ex2);
         if (ex2[0] != ex[0] || ex2[1] != ex[1]) FAIL("salvar/carregar nao bate");
         if (kf_secrets_found() != 6) FAIL("carregar perdeu segredos");
 
@@ -161,6 +161,81 @@ int main(void)
             kf_toggle_storm(); kf_toggle_xmb();
         }
         puts("segredos: ok");
+    }
+    {   /* cosmeticos: desbloqueios, menu, skins, rastros e musicas */
+        int ex[KF_EXTRA_N];
+        kf_init(); kf_set_language(KF_LANG_PT);
+        kf_get_extra(ex);
+        if (ex[4] != 0 || ex[5] != 0) FAIL("cosmeticos comecam bloqueados");
+        /* pontuacao -> skins */
+        kf_toggle_game(); kf_update(0.1f); kf_game_action();
+        for (int i = 0; i < 6; i++) { kf_test_set_game(3, 40); kf_update(0.02f); }
+        kf_get_extra(ex);
+        if ((ex[4] & 7) != 1) FAIL("skin branca (300) nao liberou so ela");
+        for (int i = 0; i < 6; i++) { kf_test_set_game(3, 70); kf_update(0.02f); }
+        for (int i = 0; i < 6; i++) { kf_test_set_game(3, 95); kf_update(0.02f); }
+        kf_get_extra(ex);
+        if ((ex[4] & 7) != 7) FAIL("skins cyber/pixel nao liberaram");
+        kf_toggle_game(); kf_update(0.1f);
+        /* partidas -> onigiri/dango */
+        for (int g = 0; g < 5; g++) { kf_toggle_game(); kf_update(0.1f); kf_game_action(); kf_update(0.1f); kf_toggle_game(); kf_update(0.1f); }
+        kf_get_extra(ex);
+        if (!(ex[4] & (2 << 4))) FAIL("onigiri/dango nao liberou com 5 partidas");
+        /* estilos vistos -> sakura */
+        for (int i = 0; i < 7; i++) { kf_set_style(i); kf_update(0.1f); }
+        kf_get_extra(ex);
+        if (!(ex[4] & (1 << 4))) FAIL("sakura nao liberou ao ver todos os estilos");
+        /* virus -> binario */
+        kf_toggle_credits();
+        for (int i = 0; i < 6; i++) { kf_next_style(); kf_update(0.1f); }
+        for (int i = 0; i < 30; i++) kf_update(0.1f);
+        kf_next_style(); kf_update(0.1f);
+        kf_get_extra(ex);
+        if (!(ex[4] & (4 << 4))) FAIL("binario nao liberou com o virus");
+        /* tempestade que passa -> lo-fi */
+        for (int tries = 0; tries < 2; tries++) {      /* (se uma tempestade natural estava no ar, o 1o toque so a desliga) */
+            kf_toggle_storm();
+            for (int i = 0; i < 450; i++) kf_update(0.1f);
+        }
+        kf_get_extra(ex);
+        if (!(ex[4] & (2 << 8))) FAIL("lo-fi nao liberou depois da tempestade");
+        /* 60 s sem pegar item -> remix */
+        kf_toggle_game(); kf_update(0.1f); kf_game_action();
+        for (int i = 0; i < 1300; i++) { kf_test_set_game(99, 0); kf_update(0.05f); }
+        kf_get_extra(ex);
+        if (!(ex[4] & (1 << 8))) FAIL("remix nao liberou com 60 s sem item");
+        kf_toggle_game(); kf_update(0.1f);
+
+        /* menu: cima/baixo escolhe a linha, lados trocam */
+        kf_toggle_credits(); kf_update(0.1f);
+        kf_next_style(); kf_next_style();                  /* pagina 3 */
+        if (!kf_menu_open()) FAIL("menu nao abriu na 3a pagina");
+        kf_secret(3); kf_update(0.1f);                     /* raposa: proxima skin */
+        kf_secret(1); kf_update(0.1f);                     /* linha rastro */
+        kf_secret(3); kf_update(0.1f);
+        kf_secret(1); kf_update(0.1f);                     /* linha musica */
+        kf_secret(3); kf_update(0.1f);
+        kf_get_extra(ex);
+        if ((ex[5] & 15) != 1 || ((ex[5] >> 4) & 15) != 1 || ((ex[5] >> 8) & 15) != 1) { printf("selecao: %x\n", ex[5]); FAIL("menu nao trocou as opcoes"); }
+        kf_secret(2); kf_secret(2); kf_update(0.1f);       /* musica: volta ate a original (pula o bloqueado) e ciclo */
+        if (!kf_menu_open()) FAIL("direcional nao deve mudar de pagina no menu");
+        kf_tap(60.f, 36.f); kf_update(0.1f);                /* toque na linha da raposa, lado esquerdo: skin anterior */
+        kf_get_extra(ex);
+        if ((ex[5] & 15) != 0) FAIL("toque no menu nao trocou");
+        kf_render(fb); save_scaled("cos_menu.ppm", 4);
+        kf_toggle_credits();
+
+        /* cada skin e cada rastro: imagens e render sem estourar */
+        for (int v = 0; v < 8; v++) {
+            int e2[KF_EXTRA_N] = { 1, 9, 2000, 127, 0x377, 0, 0, 0 };
+            e2[5] = v < 4 ? v : ((v - 3) << 4);
+            kf_init(); kf_set_extra(e2);
+            for (int i = 0; i < 90; i++) kf_update(1.f / 30.f);
+            kf_render(fb);
+            char nm[48]; snprintf(nm, sizeof nm, "cos_%d.ppm", v);
+            save_scaled(nm, 4);
+        }
+        puts("cosmeticos: ok");
     }
     kf_init(); kf_set_language(KF_LANG_EN);
     int n = kf_style_count();

@@ -101,26 +101,26 @@ static double mono_s(void)
 
 /* progresso salvo em /data (mesma pasta do log): recordes, segredos, partidas, estilos vistos */
 #define SAVE_PATH "/data/kon-kon-kitsune.sav"
-static int g_saved[8];
+static int g_saved[12];
 
 static void save_load(void)
 {
-    char buf[128];
+    char buf[200];
     int fd = open(SAVE_PATH, O_RDONLY, 0);
     if (fd < 0) return;
     int n = (int)read(fd, buf, sizeof buf - 1);
     close(fd);
     if (n <= 0) return;
     buf[n] = 0;
-    int v[8] = { 0 }, k = 0;
-    for (const char *p = buf; *p && k < 8; ) {      /* 8 numeros separados por espaco */
+    int v[12] = { 0 }, k = 0;
+    for (const char *p = buf; *p && k < 12; ) {     /* ate 12 numeros separados por espaco (arquivos antigos tem 8) */
         while (*p == ' ' || *p == '\n') p++;
         if (*p < '0' || *p > '9') break;
         int x = 0;
         while (*p >= '0' && *p <= '9') { x = x * 10 + (*p - '0'); if (x > 100000000) x = 100000000; p++; }
         v[k++] = x;
     }
-    if (k < 8) return;
+    if (k < 8) return;      /* o que faltar fica 0 */
     kf_set_bests(v);
     if (v[3] >= 0 && v[3] <= KF_LANG_KON) kf_set_language(v[3]);
     kf_set_extra(v + 4);
@@ -130,13 +130,13 @@ static void save_load(void)
 
 static void save_if_changed(void)
 {
-    int v[8];
+    int v[12];
     kf_get_bests(v);
     v[3] = kf_get_language();
     kf_get_extra(v + 4);
     if (!memcmp(v, g_saved, sizeof v)) return;
-    char buf[128];
-    int n = snprintf(buf, sizeof buf, "%d %d %d %d %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+    char buf[200];
+    int n = snprintf(buf, sizeof buf, "%d %d %d %d %d %d %d %d %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
     int fd = open(SAVE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0777);
     if (fd < 0) { klog_ext("nao consegui salvar progresso"); return; }
     write(fd, buf, (size_t)n);

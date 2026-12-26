@@ -42,7 +42,7 @@ static SDL_AudioDeviceID dev;
 static char save_path[1024];
 static int saved_bests[3];
 static int saved_lang = -1;
-static int saved_extra[4];
+static int saved_extra[KF_EXTRA_N];
 
 static void bests_load(void)
 {
@@ -53,8 +53,8 @@ static void bests_load(void)
     FILE *f = fopen(save_path, "r");
     if (!f) return;
     int b[3] = { 0, 0, 0 }, lang = -1;
-    int ex[4] = { 0, 0, 0, 0 };
-    int n = fscanf(f, "%d %d %d %d %d %d %d %d", &b[0], &b[1], &b[2], &lang, &ex[0], &ex[1], &ex[2], &ex[3]);
+    int ex[KF_EXTRA_N] = { 0 };
+    int n = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d", &b[0], &b[1], &b[2], &lang, &ex[0], &ex[1], &ex[2], &ex[3], &ex[4], &ex[5], &ex[6], &ex[7]);
     if (n >= 3) {
         kf_set_bests(b);
         memcpy(saved_bests, b, sizeof b);
@@ -70,12 +70,12 @@ static void bests_save_if_changed(void)
     int b[3];
     kf_get_bests(b);
     const int lang = kf_get_language();
-    int ex[4];
+    int ex[KF_EXTRA_N];
     kf_get_extra(ex);
     if (!memcmp(b, saved_bests, sizeof b) && lang == saved_lang && !memcmp(ex, saved_extra, sizeof ex)) return;
     FILE *f = fopen(save_path, "w");
     if (!f) return;
-    fprintf(f, "%d %d %d %d %d %d %d %d\n", b[0], b[1], b[2], lang, ex[0], ex[1], ex[2], ex[3]);
+    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d\n", b[0], b[1], b[2], lang, ex[0], ex[1], ex[2], ex[3], ex[4], ex[5], ex[6], ex[7]);
     fclose(f);
     memcpy(saved_bests, b, sizeof b);
     memcpy(saved_extra, ex, sizeof ex);
@@ -226,6 +226,7 @@ static void touch_event(SDL_Renderer *ren, SDL_Window *win, const SDL_Event *e)
         to_logical(ren, win, e->tfinger.x, e->tfinger.y, &lx, &ly);
         for (int b = 0; b < NBTN; b++)
             if (btn_hit(b, lx, ly)) { button_action(b); return; }
+        if (kf_menu_open()) { kf_tap(lx, ly); return; }
         if (kf_in_game()) {
             kf_game_action();                       /* começar / jogar de novo */
             if (stick_id == -1 && e->tfinger.x < 0.6f) {

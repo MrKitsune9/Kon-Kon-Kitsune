@@ -134,8 +134,9 @@ typedef uint8_t Layer[FH][FW];
 static Layer L_tail[5], L_body, L_leg[4], L_head, L_ear[2];
 static uint8_t (*T)[FW];            /* camada que ell()/tri() estão pintando agora */
 static uint8_t fox[FH][FW];         /* pose parada (ícone e testes) */
-static uint32_t foxpal[20];
+static uint32_t foxpal[24];
 static int cur_tails = 1;
+static int cur_skin = 0;      /* skin escolhida (0 = a do estilo) */
 
 static float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 static uint32_t hash2(int a, int b);
@@ -170,7 +171,7 @@ static void tri(float x0, float y0, float x1, float y1, float x2, float y2, uint
         }
 }
 
-typedef struct { float t, speed, vy; int mood, blink; int crown; float flat; } FoxPose;   /* mood: 0 normal, 1 feliz, 2 dor, 3 medo; flat: orelhas deitadas (0..1) */
+typedef struct { float t, speed, vy; int mood, blink; int crown; float flat; int visor; } FoxPose;   /* mood: 0 normal, 1 feliz, 2 dor, 3 medo; flat: orelhas deitadas (0..1) */
 
 static void cv_put(uint8_t cv[CH][CW], int x, int y, uint8_t c)
 {
@@ -280,6 +281,19 @@ static void compose_fox(uint8_t cv[CH][CW], const FoxPose *p)
     cv_put(cv, CX0 + 36, CY0 + 15 + hdy - wy, C_W);
     cv_put(cv, CX0 + 37, CY0 + 16 + hdy - wy, C_W);
 
+    /* visor de LED da skin cyber */
+    if (p->visor) {
+        foxpal[17] = RGB(8, 12, 30); foxpal[18] = RGB(0, 255, 230); foxpal[19] = RGB(0, 120, 140);
+        const int sc = (int)(t * 9.f) % 8;
+        for (int y = 9; y <= 12; y++)
+            for (int x = 26; x <= 34; x++) {
+                int edge = (y == 9 || y == 12 || x == 26 || x == 34);
+                uint8_t c = edge ? 17 : ((x - 27) == sc || (x - 27) == 7 - sc ? 18 : 19);
+                if (!edge && y == 11 && x > 28 && x < 33) c = 17;      /* "boca" do visor, mais escura no meio */
+                cv_put(cv, CX0 + x, CY0 + y + hdy, c);
+            }
+    }
+
     /* coroa dourada da skin "1 milhao" */
     if (p->crown) {
         static const char *CR[5] = { "X..X.X..X", "XX.XXX.XX", "XXXXXXXXX", "XRXXGXXRX", "kkkkkkkkk" };
@@ -319,23 +333,38 @@ static void body_anim(const Style *s, float t)
 
 static void build_fox(const Style *s)
 {
+    FoxPal fp = s->fp;
+    int ntails = s->tails;
+    float ta0 = s->ta0, ta1 = s->ta1;
+    switch (cur_skin) {
+    case 1:      /* branca de duas caudas, detalhes vermelhos e azul claro */
+        fp = (FoxPal){ RGB(62, 70, 118), RGB(250, 250, 255), RGB(196, 208, 236), RGB(255, 255, 255), RGB(40, 40, 74), RGB(236, 78, 100), RGB(140, 200, 255) };
+        ntails = 2; ta0 = 18.f; ta1 = 54.f; break;
+    case 2:      /* cyber / protogen */
+        fp = (FoxPal){ RGB(8, 12, 30), RGB(44, 50, 84), RGB(26, 30, 60), RGB(120, 132, 180), RGB(0, 230, 210), RGB(255, 60, 200), RGB(0, 240, 255) };
+        break;
+    case 3:      /* monocromatica estilo Game Boy */
+        fp = (FoxPal){ RGB(15, 56, 15), RGB(139, 172, 15), RGB(48, 98, 48), RGB(196, 222, 90), RGB(15, 56, 15), RGB(48, 98, 48), RGB(196, 222, 90) };
+        break;
+    default: break;
+    }
     foxpal[0] = 0;
-    foxpal[C_K] = s->fp.k; foxpal[C_O] = s->fp.o; foxpal[C_D] = s->fp.d; foxpal[C_W] = s->fp.w;
-    foxpal[C_N] = s->fp.n; foxpal[C_P] = s->fp.p; foxpal[C_T] = s->fp.t;
+    foxpal[C_K] = fp.k; foxpal[C_O] = fp.o; foxpal[C_D] = fp.d; foxpal[C_W] = fp.w;
+    foxpal[C_N] = fp.n; foxpal[C_P] = fp.p; foxpal[C_T] = fp.t;
     memset(L_tail, 0, sizeof L_tail); memset(L_body, 0, sizeof L_body); memset(L_leg, 0, sizeof L_leg);
     memset(L_head, 0, sizeof L_head); memset(L_ear, 0, sizeof L_ear);
-    cur_tails = s->tails;
+    cur_tails = ntails;
 
     /* caudas em leque: cada uma é uma elipse presa ao fim das costas */
     const float px = 16.f, py = 16.3f;
-    for (int i = 0; i < s->tails; i++) {
-        float a = (s->tails == 1) ? s->ta0 : s->ta0 + (s->ta1 - s->ta0) * i / (float)(s->tails - 1);
+    for (int i = 0; i < ntails; i++) {
+        float a = (ntails == 1) ? ta0 : ta0 + (ta1 - ta0) * i / (float)(ntails - 1);
         float ar = a * PI / 180.f;
         float cx = px - s->tail_rx * cosf(ar), cy = py - s->tail_rx * sinf(ar);
         T = L_tail[i];
         ell(cx, cy, s->tail_rx, s->tail_ry, a, -1, 1, -1, 1, C_O);
         ell(cx, cy, s->tail_rx, s->tail_ry, a, -1, -0.45f, -1, 1, C_T);
-        ell(cx, cy, s->tail_rx, s->tail_ry, a, -0.45f, 1, s->tails > 3 ? 0.05f : 0.45f, 1, C_D);
+        ell(cx, cy, s->tail_rx, s->tail_ry, a, -0.45f, 1, ntails > 3 ? 0.05f : 0.45f, 1, C_D);
     }
 
     /* corpo: o desenho vem de body_sprites.h (a raposa "voa" montada nele) */
@@ -383,7 +412,7 @@ static void build_fox(const Style *s)
 
     /* pose parada para o ícone e os testes */
     static uint8_t cv[CH][CW];
-    FoxPose neutral = { 0.f, 0.f, 0.f, 0, 0, 0, 0.f };
+    FoxPose neutral = { 0.f, 0.f, 0.f, 0, 0, 0, 0.f, 0 };
     compose_fox(cv, &neutral);
     for (int y = 0; y < FH; y++)
         for (int x = 0; x < FW; x++) fox[y][x] = cv[CY0 + y][CX0 + x];
@@ -457,6 +486,8 @@ static struct {
     int mirror, xmb, storm, virus_on, hof;
     float rt, storm_t, storm_next, bolt, bolt_x, bolt_next, scare, thunder_t, virus_t, bark_t;
     float mash_t, pmash_t, code_t, toast_t;
+    int skin, trail, song, cos, menu_row, dpad_frame;
+    float noitem_t;
     int mash_n, pmash_n, code_pos, toast_a, toast_b, toast_arg, toast_on;
     struct { float x, y, r; int pal, ring; } planet;
 } G;
@@ -481,7 +512,7 @@ static uint32_t hash2(int a, int b)
 /* ------------------------------------------------------------------ */
 /* Áudio (chiptune sintetizado por código)                            */
 /* ------------------------------------------------------------------ */
-static struct { double pl, pb, pk; uint32_t noise; int64_t n; int sfx; double st, sp; } A;
+static struct { double pl, pb, pk, p2, lp; uint32_t noise; int64_t n; int sfx; double st, sp; } A;
 
 static void sfx(int k) { A.sfx = k; A.st = 0.0; A.sp = 0.0; }
 
@@ -510,7 +541,8 @@ void kf_audio(int16_t *out, int frames)
     if (G.paused) { memset(out, 0, (size_t)frames * 4); return; }
 
     const Style *st = ST;
-    const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0; /* colcheias */
+    const int song = G.song;      /* 0 original, 1 remix acelerado, 2 lo-fi calmo */
+    const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0 * (song == 1 ? 0.76 : (song == 2 ? 1.38 : 1.0)); /* colcheias */
     const double lead_vol = st->wave == W_PULSE ? 0.12 : st->wave == W_TRI ? 0.20 : 0.09;
 
     for (int i = 0; i < frames; i++) {
@@ -520,7 +552,7 @@ void kf_audio(int16_t *out, int frames)
         int step = abs_step % 32;
         int bar = step / 8;
         double tsec = frac * step_len / KF_AUDIO_RATE;
-        double mix = 0.0;
+        double mix = 0.0, lead_acc = 0.0;
 
         /* lead */
         int m = LEADS[st->mel][step];
@@ -533,8 +565,18 @@ void kf_audio(int16_t *out, int frames)
             if (st->wave == W_PULSE) w = A.pl < st->duty ? 1.0 : -1.0;
             else if (st->wave == W_TRI) w = 4.0 * fabs(A.pl - 0.5) - 1.0;
             else w = 2.0 * A.pl - 1.0;
-            mix += w * lead_vol * env;
+            lead_acc += w * lead_vol * env;
+            if (song == 1) {          /* remix: eco uma oitava acima */
+                A.p2 += note_freq(m + 12 + st->transpose) / KF_AUDIO_RATE; A.p2 -= floor(A.p2);
+                lead_acc += (A.p2 < 0.25 ? 1.0 : -1.0) * 0.035 * env;
+            }
         }
+        if (song == 2) {              /* lo-fi: lead abafado + chiado de vinil */
+            A.lp += (lead_acc - A.lp) * 0.07;
+            mix += A.lp * 1.15;
+            A.noise ^= A.noise << 13; A.noise ^= A.noise >> 17; A.noise ^= A.noise << 5;
+            if ((A.noise & 0x3FFF) == 0) mix += ((A.noise >> 20) & 1 ? 0.05 : -0.05);
+        } else mix += lead_acc;
 
         /* baixo: triangular */
         int bm = BASS_ROOT[st->mel][bar] + BASS_OFF[st->mel][step & 7] + st->transpose;
@@ -556,7 +598,7 @@ void kf_audio(int16_t *out, int frames)
         }
 
         /* chimbal nas colcheias ímpares */
-        if ((step & 1) && tsec < 0.04) {
+        if (((step & 1) || song == 1) && tsec < 0.04) {
             A.noise ^= A.noise << 13; A.noise ^= A.noise >> 17; A.noise ^= A.noise << 5;
             double nz = ((A.noise & 0xFFFF) / 32768.0) - 1.0;
             mix += nz * exp(-tsec * 120.0) * 0.07 * st->drums;
@@ -736,6 +778,7 @@ static void apply_style(int i)
 {
     G.style = i;
     G.seen |= 1 << i;
+    cur_skin = G.skin;
     ST = &STYLES[i];
     build_fox(ST);
     for (int k = 0; k < NSTARS; k++) {
@@ -814,6 +857,7 @@ static void game_start(void)
 {
     G.gs = GS_PLAY;
     G.plays++;
+    G.noitem_t = 0.f;
     G.lives = DF.lives; G.orbs = 0; G.level = 1; G.sc_f = 0.f; G.newbest = 0;
     G.inv = 0.f; G.shake = 0.f; G.flash = 0.f;
     G.spawn_t = 1.2f; G.lvl_banner = 1.6f;
@@ -907,6 +951,7 @@ static void spawn(void)
 static void pickup_item(const Obj *o)
 {
     const uint32_t c = PU_COL[o->kind - K_SHIELD];
+    G.noitem_t = 0.f;
     add_pop(o->x, o->y);
     add_burst(o->x, o->y, 14, c, 70.f);
     G.happy = 1.0f;

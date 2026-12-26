@@ -59,8 +59,11 @@ void kf_secret(int dir);                  /* direcional fora do jogo: 0 cima, 1 
 void kf_toggle_xmb(void);                 /* fundo "Orbis" */
 void kf_toggle_storm(void);               /* tempestade (tecla T no PC) */
 void kf_set_hour(int hour);               /* hora local 0..23 (de noite a tempestade é mais comum); -1 = desconhecida */
-void kf_get_extra(int out[4]);            /* progresso para o front-end salvar: segredos, partidas, recorde, estilos vistos */
-void kf_set_extra(const int in[4]);
+#define KF_EXTRA_N 8
+void kf_get_extra(int out[KF_EXTRA_N]);   /* progresso para o front-end salvar: segredos, partidas, recorde, estilos vistos, cosmeticos */
+void kf_set_extra(const int in[KF_EXTRA_N]);
+int  kf_tap(float x, float y);            /* toque na pagina de personalizar (pixels logicos); 1 se usou */
+int  kf_menu_open(void);
 int  kf_secrets_found(void);
 int  kf_is_paused(void);
 

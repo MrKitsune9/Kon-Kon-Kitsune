@@ -110,9 +110,62 @@ void kf_set_style(int i) { G.pending = ((i % NSTYLES) + NSTYLES) % NSTYLES; }
 #define F_XMB       16
 #define F_MIRROR    32
 #define F_STORM     64
+#define F_CALM     128     /* viu uma tempestade passar (nao conta como segredo) */
 #define F_SECRETS   (F_MIL_UNLOCK | F_VIRUS | F_BARK | F_XMB | F_MIRROR | F_STORM)
 
 static int mil_on(void) { return (G.flags & F_MIL_UNLOCK) && (G.flags & F_MIL_ON); }
+
+static void toast(int a, int b, int arg, float secs);
+
+/* ---- cosmeticos: raposas, rastros e musicas desbloqueaveis ---- */
+enum { ROW_SKIN, ROW_TRAIL, ROW_SONG, NROWS };
+#define N_SKIN 4
+#define N_TRAIL 5      /* 0 do estilo, 1 sakura, 2 onigiri/dango, 3 binario, 4 1 milhao */
+#define N_SONG 3
+static const int ROW_N[NROWS] = { N_SKIN, N_TRAIL, N_SONG };
+
+static int cos_bit(int row, int i)
+{
+    if (i <= 0) return 0;
+    return row == ROW_SKIN ? 1 << (i - 1) : (row == ROW_TRAIL ? 1 << (4 + i - 1) : 1 << (8 + i - 1));
+}
+static int cos_has(int row, int i)
+{
+    if (i == 0) return 1;
+    if (row == ROW_TRAIL && i == 4) return (G.flags & F_MIL_UNLOCK) != 0;
+    return (G.cos & cos_bit(row, i)) != 0;
+}
+static int cos_get(int row) { return row == ROW_SKIN ? G.skin : (row == ROW_TRAIL ? G.trail : G.song); }
+static void cos_set(int row, int i)
+{
+    if (!cos_has(row, i)) return;
+    if (row == ROW_SKIN) { G.skin = i; G.pending = G.style; }
+    else if (row == ROW_TRAIL) {
+        G.trail = i;
+        if (i == 4) G.flags |= F_MIL_ON; else G.flags &= ~F_MIL_ON;
+    } else G.song = i;
+}
+
+static void cos_unlock(int row, int i, int name_id)
+{
+    if (G.cos & cos_bit(row, i)) return;
+    G.cos |= cos_bit(row, i);
+    toast(T_UNLOCKED, name_id, -1, 4.f);
+    sfx(6);
+}
+
+/* confere as condicoes de cada item secreto/de pontuacao */
+static void cos_check(void)
+{
+    if (G.hi >= 300) cos_unlock(ROW_SKIN, 1, T_SK1);
+    if (G.hi >= 600) cos_unlock(ROW_SKIN, 2, T_SK2);
+    if (G.hi >= 900) cos_unlock(ROW_SKIN, 3, T_SK3);
+    if (G.seen == 127) cos_unlock(ROW_TRAIL, 1, T_TR1);
+    if (G.plays >= 5) cos_unlock(ROW_TRAIL, 2, T_TR2);
+    if (G.flags & F_VIRUS) cos_unlock(ROW_TRAIL, 3, T_TR3);
+    if (G.noitem_t >= 60.f) cos_unlock(ROW_SONG, 1, T_SG1);
+    if ((G.flags & F_CALM) || G.hi >= 1200) cos_unlock(ROW_SONG, 2, T_SG2);
+}
 
 /* aviso no meio da tela: duas linhas de texto (b = -1 não tem 2a linha); arg 0/1 preenche o %s com DESLIGADO/LIGADO */
 static void toast(int a, int b, int arg, float secs)
@@ -123,6 +176,7 @@ static void toast(int a, int b, int arg, float secs)
 static void mil_unlock(void)
 {
     G.flags |= F_MIL_UNLOCK | F_MIL_ON;
+    G.trail = 4;
     toast(T_THX1, T_THX2, -1, 6.f);
     sfx(6);
 }
@@ -179,13 +233,13 @@ void kf_next_style(void)
     if (eat_virus()) return;
     mash();
     if (G.virus_on) return;
-    if (G.credits) { G.hof ^= 1; return; }
+    if (G.credits) { if (!G.dpad_frame) G.hof = (G.hof + 1) % 3; return; }
     kf_set_style((G.pending >= 0 ? G.pending : G.style) + 1);
 }
 void kf_prev_style(void)
 {
     if (eat_virus()) return;
-    if (G.credits) { G.hof ^= 1; return; }
+    if (G.credits) { if (!G.dpad_frame) G.hof = (G.hof + 2) % 3; return; }
     kf_set_style((G.pending >= 0 ? G.pending : G.style) - 1);
 }
 void kf_toggle_pause(void)
@@ -207,7 +261,7 @@ void kf_toggle_pause(void)
 void kf_toggle_credits(void)
 {
     if (eat_virus()) return;
-    G.credits = !G.credits; G.hof = 0;
+    G.credits = !G.credits; G.hof = 0; G.menu_row = 0;
 }
 int kf_is_paused(void) { return G.paused; }
 
@@ -225,10 +279,39 @@ void kf_toggle_storm(void)
     else storm_start();
 }
 
+/* muda a opcao de uma linha do menu para o proximo item liberado */
+static void menu_change(int row, int dir)
+{
+    const int n = ROW_N[row];
+    int i = cos_get(row);
+    for (int k = 0; k < n; k++) {
+        i = (i + dir + n) % n;
+        if (cos_has(row, i)) { cos_set(row, i); sfx(5); return; }
+    }
+}
+
+/* toque na pagina de personalizar (x, y em pixels logicos); devolve 1 se usou o toque */
+int kf_tap(float x, float y)
+{
+    if (!(G.credits && G.hof == 2) || G.virus_on) return 0;
+    int row = (int)((y - 36.f) / 24.f);
+    if (row < 0 || row >= NROWS) return 0;
+    G.menu_row = row;
+    menu_change(row, x < KF_W / 2 ? -1 : 1);
+    return 1;
+}
+int kf_menu_open(void) { return G.credits && G.hof == 2; }
+
 /* código secreto no direcional: cima cima baixo baixo esquerda direita esquerda direita (0 cima, 1 baixo, 2 esquerda, 3 direita) */
 void kf_secret(int dir)
 {
     static const int8_t CODE[8] = { 0, 0, 1, 1, 2, 3, 2, 3 };
+    if (G.credits) G.dpad_frame = 1;                 /* o direcional nao vira pagina nos creditos */
+    if (G.credits && G.hof == 2 && !G.virus_on) {    /* pagina de personalizar */
+        if (dir < 2) G.menu_row = (G.menu_row + (dir == 0 ? NROWS - 1 : 1)) % NROWS;
+        else menu_change(G.menu_row, dir == 3 ? 1 : -1);
+        return;
+    }
     if (G.gs == GS_PLAY || G.virus_on) return;
     if (G.rt - G.code_t > 2.f) G.code_pos = 0;
     G.code_t = G.rt;
@@ -237,6 +320,7 @@ void kf_secret(int dir)
             G.code_pos = 0;
             if (!(G.flags & F_MIL_UNLOCK)) mil_unlock();
             else { G.flags ^= F_MIL_ON; toast(T_TOAST_MIL, -1, mil_on(), 2.5f); sfx(6); }
+            G.trail = mil_on() ? 4 : (G.trail == 4 ? 0 : G.trail);
         }
     } else {
         G.code_pos = (dir == CODE[0]) ? 1 : 0;
@@ -244,10 +328,25 @@ void kf_secret(int dir)
 }
 
 void kf_set_hour(int h) { G.hour = h; }
-void kf_get_extra(int out[4]) { out[0] = G.flags; out[1] = G.plays; out[2] = G.hi; out[3] = G.seen; }
-void kf_set_extra(const int in[4])
+void kf_get_extra(int out[KF_EXTRA_N])
 {
-    G.flags = in[0] & 127;
+    out[0] = G.flags; out[1] = G.plays; out[2] = G.hi; out[3] = G.seen;
+    out[4] = G.cos; out[5] = G.skin | (G.trail << 4) | (G.song << 8); out[6] = out[7] = 0;
+}
+void kf_set_extra(const int in[KF_EXTRA_N])
+{
+    G.cos = in[4] & 0x377;
+    {
+        int sk = in[5] & 15, tr = (in[5] >> 4) & 15, sg = (in[5] >> 8) & 15;
+        G.flags = in[0] & 255;
+        if (!in[5] && (G.flags & F_MIL_UNLOCK) && (G.flags & F_MIL_ON)) tr = 4;   /* arquivo da versao anterior */
+        G.skin = (sk < N_SKIN && cos_has(ROW_SKIN, sk)) ? sk : 0;
+        G.trail = (tr < N_TRAIL && cos_has(ROW_TRAIL, tr)) ? tr : 0;
+        G.song = (sg < N_SONG && cos_has(ROW_SONG, sg)) ? sg : 0;
+        if (G.trail == 4) G.flags |= F_MIL_ON; else G.flags &= ~F_MIL_ON;
+        G.pending = G.style;
+    }
+    G.flags = (G.flags & ~F_MIL_ON) | (G.trail == 4 ? F_MIL_ON : 0);
     G.plays = in[1] > 0 ? in[1] : 0;
     G.hi = in[2] > 0 ? in[2] : 0;
     G.seen |= in[3] & 127;
@@ -334,6 +433,7 @@ static void kf_step(float dt);
 void kf_update(float dt)
 {
     if (G.pending >= 0) { apply_style(G.pending); G.pending = -1; }
+    G.dpad_frame = 0;
     {   /* relógio que não para nem na pausa (vale para os toques seguidos dos segredos) */
         float r = dt > 0.25f ? 0.25f : dt;
         G.rt += r;
@@ -377,13 +477,16 @@ static void kf_step(float dt)
     if (G.gs == GS_PLAY) {
         int sc = game_score();
         if (sc > G.hi) G.hi = sc;
+        G.noitem_t += dt;
         if (sc >= 1000 && !(G.flags & F_MIL_UNLOCK)) mil_unlock();
     }
+
+    cos_check();
 
     /* tempestade rara: chuva, raios suaves e raposa assustada */
     if (G.storm_t > 0.f) {
         G.storm_t -= dt;
-        if (G.storm_t <= 0.f) { G.storm_t = 0.f; G.bolt = 0.f; }
+        if (G.storm_t <= 0.f) { G.storm_t = 0.f; G.bolt = 0.f; G.flags |= F_CALM; }
         else {
             G.bolt_next -= dt;
             if (G.bolt_next <= 0.f) {
@@ -646,9 +749,66 @@ static void draw_trail_mil(uint32_t *fb)
     }
 }
 
+/* rastros desbloqueaveis: sakura, onigiri/dango e codigo binario/hexadecimal */
+static void draw_trail_cos(uint32_t *fb, int kind)
+{
+    const int xend = fox_x() + 12;
+    const float S = kind == 3 ? 6.f : 11.f;
+    for (int x = 0; x < xend; x++) {
+        float fade = clampf(x / 50.f, 0.f, 1.f);
+        int ty = (int)trail_y((float)x);
+        uint32_t c = kind == 1 ? RGB(255, 170, 200) : (kind == 2 ? RGB(255, 236, 190) : RGB(60, 255, 140));
+        for (int d = -1; d <= 1; d++) blend(fb, x, ty + d, c, fade * (d == 0 ? 0.30f : 0.12f));
+    }
+    const float off = G.t * 60.f;
+    const int base = (int)(off / S);
+    const float frac = off - (float)base * S;
+    for (int j = 0; (float)j * S < (float)xend + S; j++) {
+        float x = (float)xend - ((float)j * S + frac);
+        if (x < 6.f) break;
+        float fade = clampf(x / 40.f, 0.f, 1.f);
+        if (fade < 0.3f) continue;
+        const int n = base - j;
+        int ix = (int)x;
+        if (kind == 1) {            /* petalas de sakura que giram */
+            int y = (int)(trail_y(x) + sinf(x * 0.17f + (float)n) * 5.f);
+            int ph = (int)(G.t * 6.f + (float)n) & 3;
+            uint32_t c1 = RGB(255, 170, 200), c2 = RGB(255, 222, 234);
+            blend(fb, ix, y, c2, fade); blend(fb, ix + 1, y, c1, fade);
+            if (ph & 1) { blend(fb, ix, y + 1, c1, fade); blend(fb, ix + 1, y - 1, c1, fade); }
+            else { blend(fb, ix - 1, y + 1, c1, fade); blend(fb, ix + 1, y + 1, c1, fade); }
+            if (ph == 2) blend(fb, ix + 2, y, c2, fade * 0.8f);
+        } else if (kind == 2) {     /* onigiri e dango se alternando */
+            int y = (int)(trail_y(x) + sinf(x * 0.2f + G.t * 5.f) * 2.f);
+            if ((n & 1) == 0) {
+                static const char *OG[6] = { "...X...", "..XXX..", ".XXXXX.", ".XXXXX.", "XXXXXXX", "NNNNNNN" };
+                for (int r = 0; r < 6; r++)
+                    for (int k = 0; k < 7; k++)
+                        if (OG[r][k] != '.') put(fb, ix - 3 + k, y - 3 + r, OG[r][k] == 'N' ? RGB(24, 40, 36) : RGB(255, 252, 244));
+                put(fb, ix, y, RGB(40, 40, 40));
+            } else {
+                for (int k = -4; k <= 4; k++) put(fb, ix + k, y, RGB(170, 120, 70));
+                const uint32_t DC[3] = { RGB(255, 150, 180), RGB(255, 250, 250), RGB(140, 205, 110) };
+                for (int b = 0; b < 3; b++)
+                    for (int yy = -1; yy <= 1; yy++)
+                        for (int xx = -1; xx <= 1; xx++)
+                            if (xx * xx + yy * yy <= 2) put(fb, ix - 3 + b * 3 + xx, y + yy, DC[b]);
+            }
+        } else {                    /* codigo: 0 e 1, as vezes um digito hex */
+            uint32_t h = hash2(n, 9);
+            char ch[2] = { "01"[h & 1u], 0 };
+            if (((h >> 3) & 7u) == 0u) ch[0] = "0123456789ABCDEF"[(h >> 8) & 15u];
+            int y = (int)trail_y(x) - 2 + (int)((h >> 12) % 5u) - 2;
+            uint32_t col = lerp_c(RGB(0, 150, 90), RGB(170, 255, 200), (h >> 16 & 15u) / 15.f);
+            draw_text(fb, ix - 1, y, 1, col, ch);
+        }
+    }
+}
+
 static void draw_trail(uint32_t *fb)
 {
     if (mil_on()) { draw_trail_mil(fb); return; }
+    if (G.trail >= 1 && G.trail <= 3) { draw_trail_cos(fb, G.trail); return; }
     const uint32_t *pal = ST->trail;
     const int xend = fox_x() + 12;
 
@@ -928,12 +1088,21 @@ static void draw_fox(uint32_t *fb)
         p.t = G.t; p.speed = sp; p.vy = vy;
         p.mood = G.hurt > 0.f ? 2 : (G.scare > 0.f ? 3 : ((G.happy > 0.f || (!G.gs && fmodf(G.t, 11.f) < 1.4f)) ? 1 : 0));
         p.crown = mil_on();
+        p.visor = (G.skin == 2);
         p.flat = G.scare > 0.f ? 1.f : (G.storm_t > 0.f ? 0.45f : 0.f);
         int cyc = (int)(G.t / 3.1f);
         float bt = G.t - (float)cyc * 3.1f;
         p.blink = (bt < 0.11f && (hash2(cyc, 3) % 4u) != 0) || (bt > 0.25f && bt < 0.36f && (hash2(cyc, 5) % 3u) == 0);
         static uint8_t cv[CH][CW];
         body_anim(ST, G.t);
+        if (G.skin == 3) {        /* Game Boy: o corpo tambem vira 4 tons de verde */
+            static const uint32_t GB[4] = { RGB(15, 56, 15), RGB(48, 98, 48), RGB(139, 172, 15), RGB(196, 222, 90) };
+            for (int i = 0; i < 5; i++) {
+                uint32_t c = foxpal[C_B1 + i];
+                int lum = (int)(((c >> 16) & 255) * 30 + ((c >> 8) & 255) * 59 + (c & 255) * 11) / 100;
+                foxpal[C_B1 + i] = GB[lum < 60 ? 0 : (lum < 120 ? 1 : (lum < 190 ? 2 : 3))];
+            }
+        }
         compose_fox(cv, &p);
         for (int y = 0; y < CH; y++)
             for (int x = 0; x < CW; x++) {
@@ -1058,10 +1227,12 @@ static void draw_hud(uint32_t *fb)
 }
 
 static void draw_hof(uint32_t *fb);
+static void draw_menu(uint32_t *fb);
 
 static void draw_credits(uint32_t *fb)
 {
-    if (G.hof) { draw_hof(fb); return; }
+    if (G.hof == 1) { draw_hof(fb); return; }
+    if (G.hof == 2) { draw_menu(fb); return; }
     const int x0 = 20, y0 = 20, x1 = 220, y1 = 115;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(10, 8, 30), 0.85f);
@@ -1409,6 +1580,43 @@ static void draw_hof(uint32_t *fb)
     draw_text_center(fb, y0 + 93, 1, RGB(170, 150, 120), b);
 }
 
+/* pagina 3 dos creditos: escolher raposa, rastro e musica */
+static void draw_menu(uint32_t *fb)
+{
+    const int x0 = 20, y0 = 14, x1 = 220, y1 = 121;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(10, 8, 30), 0.88f);
+    const uint32_t line = RGB(150, 110, 255);
+    for (int x = x0; x < x1; x++) { put(fb, x, y0, line); put(fb, x, y1 - 1, line); }
+    for (int y = y0; y < y1; y++) { put(fb, x0, y, line); put(fb, x1 - 1, y, line); }
+    draw_text_center(fb, y0 + 4, 1, RGB(255, 190, 90), tr(T_MENU));
+    for (int r = 0; r < NROWS; r++) {
+        const int y = 36 + r * 24, sel = (G.menu_row == r);
+        const int cur = cos_get(r), n = ROW_N[r];
+        const int idn = r == ROW_SKIN ? T_SK0 + cur : (r == ROW_TRAIL ? T_TR0 + cur : T_SG0 + cur);
+        char b[48];
+        snprintf(b, sizeof b, "%s: %s", tr(T_ROW0 + r), tr(idn));
+        uint32_t col = sel ? RGB(255, 255, 255) : RGB(180, 170, 230);
+        draw_text_center(fb, y, 1, col, b);
+        if (sel) {
+            int w = text_w(b, 1) / 2 + 8;
+            draw_text(fb, KF_W / 2 - w - 4, y, 1, RGB(255, 226, 110), "<");
+            draw_text(fb, KF_W / 2 + w, y, 1, RGB(255, 226, 110), ">");
+        }
+        const int dw = 7, total = n * dw;
+        for (int i = 0; i < n; i++) {         /* bolinhas: cheia = liberado, vazia = bloqueado, borda = atual */
+            int dx = (KF_W - total) / 2 + i * dw, dy = y + 9;
+            uint32_t c = cos_has(r, i) ? RGB(255, 226, 110) : RGB(70, 62, 110);
+            for (int yy = 0; yy < 4; yy++) for (int xx = 0; xx < 4; xx++) put(fb, dx + xx, dy + yy, c);
+            if (i == cur) for (int k = -1; k < 5; k++) { put(fb, dx + k, dy - 1, RGB(255, 255, 255)); put(fb, dx + k, dy + 4, RGB(255, 255, 255)); put(fb, dx - 1, dy + k, RGB(255, 255, 255)); put(fb, dx + 4, dy + k, RGB(255, 255, 255)); }
+        }
+    }
+    char b[64];
+    draw_text_center(fb, y0 + 88, 1, RGB(140, 130, 190), tr(g_kind == KF_IN_TOUCH ? T_MENU_HINT_TOUCH : T_MENU_HINT));
+    snprintf(b, sizeof b, tr(T_CR_CLOSE), ctl(CT_CREDITS));
+    draw_text_center(fb, y0 + 98, 1, RGB(140, 130, 190), b);
+}
+
 static void draw_toast(uint32_t *fb)
 {
     if (!G.toast_on) return;
@@ -1552,6 +1760,18 @@ int kf_test_text(void)
             snprintf(b, sizeof b, tr(T_SPEED), 4, 0); bad += t_chk("speed", b, 1, 110, l, k);
             snprintf(b, sizeof b, tr(T_STARS), 999); bad += t_chk("stars", b, 1, 110, l, k);
             snprintf(b, sizeof b, tr(T_LVL), 99); bad += t_chk("lvl", b, 1, 110, l, k);
+            /* cosmeticos */
+            bad += t_chk("menu", tr(T_MENU), 1, 192, l, k);
+            bad += t_chk("menu hint", tr(T_MENU_HINT), 1, 192, l, k);
+            bad += t_chk("menu hint touch", tr(T_MENU_HINT_TOUCH), 1, 192, l, k);
+            bad += t_chk("unlocked", tr(T_UNLOCKED), 1, 220, l, k);
+            for (int r = 0; r < 3; r++)
+                for (int i = 0; i < ROW_N[r]; i++) {
+                    int idn = r == 0 ? T_SK0 + i : (r == 1 ? T_TR0 + i : T_SG0 + i);
+                    snprintf(b, sizeof b, "%s: %s", tr(T_ROW0 + r), tr(idn));
+                    bad += t_chk("menu linha", b, 1, 150, l, k);
+                    bad += t_chk("menu nome", tr(idn), 1, 220, l, k);
+                }
             /* segredos da comemoração */
             bad += t_chk("hof titulo", tr(T_HOF_TITLE), 2, 192, l, k);
             bad += t_chk("hof views", tr(T_HOF_VIEWS), 1, 192, l, k);
