@@ -59,6 +59,110 @@ int main(void)
         kf_set_language(KF_LANG_EN); kf_set_input_kind(KF_INPUT_KEYS);
         puts("idiomas: ok");
     }
+    {   /* segredos da comemoração de 1 milhão de views */
+        #define FAIL(m) do { puts("ERRO: " m); return 1; } while (0)
+        kf_init(); kf_set_language(KF_LANG_PT);
+        int ex[4]; kf_get_extra(ex);
+        if (ex[0] != 0 || kf_secrets_found() != 0) FAIL("comeco sem segredos");
+
+        /* codigo secreto (cima cima baixo baixo esq dir esq dir) libera a skin 1 milhao */
+        const int code[8] = { 0, 0, 1, 1, 2, 3, 2, 3 };
+        for (int i = 0; i < 8; i++) { kf_secret(code[i]); kf_update(0.1f); }
+        kf_render(fb); save_scaled("seg_milhao.ppm", 4);
+        kf_get_extra(ex);
+        if (!(ex[0] & 3)) FAIL("codigo nao liberou a skin 1 milhao");
+        for (int i = 0; i < 40; i++) kf_update(0.1f);
+        for (int i = 0; i < 8; i++) { kf_secret(code[i]); kf_update(0.1f); }       /* de novo: desliga */
+        kf_get_extra(ex);
+        if (ex[0] & 2) FAIL("codigo nao desligou a skin");
+        for (int i = 0; i < 8; i++) { kf_secret(code[i]); kf_update(0.1f); }       /* liga */
+        for (int i = 0; i < 40; i++) kf_update(0.1f);
+
+        /* latido: aperta o botao sem parar na tela de voo */
+        for (int i = 0; i < 5; i++) { kf_next_style(); kf_update(0.1f); }
+        kf_get_extra(ex);
+        if (ex[0] & 8) FAIL("latido cedo demais");
+        kf_next_style(); kf_update(0.1f); kf_render(fb); save_scaled("seg_latido.ppm", 4);
+        kf_get_extra(ex);
+        if (!(ex[0] & 8)) FAIL("latido nao veio");
+        for (int i = 0; i < 40; i++) kf_update(0.1f);
+
+        /* virus: aperta sem parar nos creditos; o botao so fecha depois de 1,2 s */
+        kf_toggle_credits(); kf_render(fb); save_scaled("seg_creditos.ppm", 4);
+        kf_next_style();                                    /* pagina do Hall da Fama */
+        kf_update(0.1f); kf_render(fb); save_scaled("seg_hall.ppm", 4);
+        kf_next_style();
+        for (int i = 0; i < 6; i++) { kf_next_style(); kf_update(0.1f); }
+        kf_get_extra(ex);
+        if (!(ex[0] & 4)) FAIL("virus nao apareceu");
+        for (int i = 0; i < 30; i++) kf_update(0.1f);
+        kf_render(fb); save_scaled("seg_virus.ppm", 4);
+        kf_next_style();
+        for (int i = 0; i < 20; i++) kf_update(0.1f);
+        kf_next_style();                                    /* fecha */
+        kf_render(fb);
+        for (int i = 0; i < 4; i++) kf_update(0.1f);
+
+        /* orbis */
+        kf_toggle_xmb(); for (int i = 0; i < 20; i++) kf_update(0.1f); kf_render(fb); save_scaled("seg_xmb.ppm", 4);
+        kf_toggle_xmb();
+
+        /* tempestade */
+        kf_toggle_storm();
+        for (int i = 0; i < 60; i++) kf_update(0.1f);
+        float worst = 0.f; (void)worst;
+        int shot = 0;
+        for (int i = 0; i < 200 && !shot; i++) {
+            kf_update(0.05f); kf_render(fb);
+            if (i > 5) { save_scaled("seg_tempestade.ppm", 4); shot = 1; }
+        }
+        kf_toggle_storm();
+
+        /* modo espelho: 5 toques seguidos de pausa no titulo do minigame */
+        kf_toggle_game(); kf_update(0.1f);
+        for (int i = 0; i < 5; i++) { kf_toggle_pause(); kf_update(0.1f); }
+        if (kf_is_paused()) FAIL("modo espelho deixou o jogo pausado");
+        kf_get_extra(ex);
+        if (!(ex[0] & 32)) FAIL("modo espelho nao ligou");
+        kf_game_action(); kf_set_input(1.f, 0.f);
+        for (int i = 0; i < 10; i++) kf_update(0.05f);
+        kf_render(fb); save_scaled("seg_espelho.ppm", 4);
+        kf_toggle_game();
+
+        /* a skin tambem vale no minigame; salvar e carregar */
+        kf_toggle_game(); kf_update(0.1f); kf_game_action();
+        for (int i = 0; i < 40; i++) kf_update(0.05f);
+        kf_render(fb); save_scaled("seg_jogo_milhao.ppm", 4);
+        kf_get_extra(ex);
+        int found = kf_secrets_found();
+        if (found != 6) { printf("segredos achados: %d (esperado 6)\n", found); return 1; }
+        kf_init(); kf_set_extra(ex);
+        int ex2[4]; kf_get_extra(ex2);
+        if (ex2[0] != ex[0] || ex2[1] != ex[1]) FAIL("salvar/carregar nao bate");
+        if (kf_secrets_found() != 6) FAIL("carregar perdeu segredos");
+
+        /* 1000 pontos liberam a skin sozinhos */
+        kf_init();
+        kf_toggle_game(); kf_update(0.1f); kf_game_action();
+        for (int i = 0; i < 10; i++) { kf_test_set_game(3, 60); kf_update(0.02f); }
+        kf_get_extra(ex);
+        if (ex[0] & 1) FAIL("skin liberou cedo");
+        for (int i = 0; i < 10; i++) { kf_test_set_game(3, 100); kf_update(0.02f); }
+        kf_get_extra(ex);
+        if (!(ex[0] & 1)) FAIL("1000 pontos nao liberaram a skin");
+        kf_init();
+        /* renderiza todo estado novo em todos os idiomas/dispositivos (sem estourar a memoria) */
+        for (int l = 0; l < 5; l++) {
+            kf_set_language(l);
+            kf_toggle_storm(); kf_toggle_xmb();
+            for (int i = 0; i < 80; i++) kf_update(0.05f);
+            kf_toggle_credits(); kf_render(fb); kf_next_style(); kf_render(fb); kf_toggle_credits();
+            kf_render(fb);
+            kf_toggle_storm(); kf_toggle_xmb();
+        }
+        puts("segredos: ok");
+    }
+    kf_init(); kf_set_language(KF_LANG_EN);
     int n = kf_style_count();
 
     /* folha de contato: 2 colunas, cada quadro em 2x */

@@ -29,6 +29,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "kitsune_core.h"
 
@@ -41,6 +42,7 @@ static SDL_AudioDeviceID dev;
 static char save_path[1024];
 static int saved_bests[3];
 static int saved_lang = -1;
+static int saved_extra[4];
 
 static void bests_load(void)
 {
@@ -51,12 +53,14 @@ static void bests_load(void)
     FILE *f = fopen(save_path, "r");
     if (!f) return;
     int b[3] = { 0, 0, 0 }, lang = -1;
-    int n = fscanf(f, "%d %d %d %d", &b[0], &b[1], &b[2], &lang);
+    int ex[4] = { 0, 0, 0, 0 };
+    int n = fscanf(f, "%d %d %d %d %d %d %d %d", &b[0], &b[1], &b[2], &lang, &ex[0], &ex[1], &ex[2], &ex[3]);
     if (n >= 3) {
         kf_set_bests(b);
         memcpy(saved_bests, b, sizeof b);
     }
-    if (n == 4 && lang >= 0 && lang <= KF_LANG_KON) { kf_set_language(lang); saved_lang = lang; }
+    if (n >= 4 && lang >= 0 && lang <= KF_LANG_KON) { kf_set_language(lang); saved_lang = lang; }
+    if (n >= 8) { kf_set_extra(ex); memcpy(saved_extra, ex, sizeof ex); }
     fclose(f);
 }
 
@@ -66,12 +70,15 @@ static void bests_save_if_changed(void)
     int b[3];
     kf_get_bests(b);
     const int lang = kf_get_language();
-    if (!memcmp(b, saved_bests, sizeof b) && lang == saved_lang) return;
+    int ex[4];
+    kf_get_extra(ex);
+    if (!memcmp(b, saved_bests, sizeof b) && lang == saved_lang && !memcmp(ex, saved_extra, sizeof ex)) return;
     FILE *f = fopen(save_path, "w");
     if (!f) return;
-    fprintf(f, "%d %d %d %d\n", b[0], b[1], b[2], lang);
+    fprintf(f, "%d %d %d %d %d %d %d %d\n", b[0], b[1], b[2], lang, ex[0], ex[1], ex[2], ex[3]);
     fclose(f);
     memcpy(saved_bests, b, sizeof b);
+    memcpy(saved_extra, ex, sizeof ex);
     saved_lang = lang;
 }
 
@@ -328,6 +335,7 @@ int main(int argc, char **argv)
         if (loc) SDL_free(loc);
     }
     bests_load();
+    {   time_t tt = time(NULL); struct tm *lt = localtime(&tt); kf_set_hour(lt ? lt->tm_hour : -1); }
     set_window_icon(win);
     SDL_ShowCursor(SDL_DISABLE);
 
@@ -393,10 +401,14 @@ int main(int argc, char **argv)
                 case SDL_CONTROLLER_BUTTON_A:              /* X */
                     if (kf_in_game()) kf_game_action(); else kf_next_style();
                     break;
+                case SDL_CONTROLLER_BUTTON_DPAD_UP: kf_secret(0); break;
+                case SDL_CONTROLLER_BUTTON_DPAD_DOWN: kf_secret(1); break;
                 case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:     /* no jogo o direcional move a raposa */
+                    kf_secret(3);
                     if (!kf_in_game()) kf_next_style();
                     break;
                 case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+                    kf_secret(2);
                     if (!kf_in_game()) kf_prev_style();
                     break;
                 case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: do_next(); break;
@@ -418,8 +430,12 @@ int main(int argc, char **argv)
                 case SDLK_z: case SDLK_SPACE:
                     if (kf_in_game()) kf_game_action(); else kf_next_style();
                     break;
-                case SDLK_RIGHT: if (!kf_in_game()) kf_next_style(); break;
-                case SDLK_LEFT: if (!kf_in_game()) kf_prev_style(); break;
+                case SDLK_UP: kf_secret(0); break;
+                case SDLK_DOWN: kf_secret(1); break;
+                case SDLK_RIGHT: kf_secret(3); if (!kf_in_game()) kf_next_style(); break;
+                case SDLK_LEFT: kf_secret(2); if (!kf_in_game()) kf_prev_style(); break;
+                case SDLK_x: kf_toggle_xmb(); break;
+                case SDLK_t: kf_toggle_storm(); break;
                 case SDLK_e: do_next(); break;
                 case SDLK_q: do_prev(); break;
                 case SDLK_c: kf_toggle_pause(); break;

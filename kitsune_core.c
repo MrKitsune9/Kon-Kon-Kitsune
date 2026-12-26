@@ -134,7 +134,7 @@ typedef uint8_t Layer[FH][FW];
 static Layer L_tail[5], L_body, L_leg[4], L_head, L_ear[2];
 static uint8_t (*T)[FW];            /* camada que ell()/tri() estão pintando agora */
 static uint8_t fox[FH][FW];         /* pose parada (ícone e testes) */
-static uint32_t foxpal[16];
+static uint32_t foxpal[20];
 static int cur_tails = 1;
 
 static float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -170,7 +170,7 @@ static void tri(float x0, float y0, float x1, float y1, float x2, float y2, uint
         }
 }
 
-typedef struct { float t, speed, vy; int mood, blink; } FoxPose;   /* mood: 0 normal, 1 feliz, 2 dor */
+typedef struct { float t, speed, vy; int mood, blink; int crown; float flat; } FoxPose;   /* mood: 0 normal, 1 feliz, 2 dor, 3 medo; flat: orelhas deitadas (0..1) */
 
 static void cv_put(uint8_t cv[CH][CW], int x, int y, uint8_t c)
 {
@@ -227,7 +227,7 @@ static void compose_fox(uint8_t cv[CH][CW], const FoxPose *p)
         int cyc = (int)(tt / P);
         float u = (tt - cyc * P) / P, flick = 0.f;
         if (u < 0.09f && (hash2(cyc, e + 11) % 3u) == 0) flick = -3.2f * sinf(PI * u / 0.09f);
-        float tilt = 0.8f * sinf(t * 2.3f + e * 1.7f) - 1.8f * sp + flick;
+        float tilt = 0.8f * sinf(t * 2.3f + e * 1.7f) - 1.8f * sp + flick - 4.2f * p->flat;
         for (int y = 0; y < FH; y++)
             for (int x = 0; x < FW; x++) {
                 uint8_t c = L_ear[e][y][x];
@@ -239,12 +239,14 @@ static void compose_fox(uint8_t cv[CH][CW], const FoxPose *p)
 
     /* rosto: olho (aberto, piscando, feliz ou de dor), nariz, boca e bochecha */
 #define FPX(px, py, col) cv_put(cv, CX0 + (px), CY0 + (py) + hdy, (col))
-    if (p->mood == 2) { FPX(29, 10, C_N); FPX(30, 11, C_N); FPX(29, 12, C_N); }
+    if (p->mood == 3) { FPX(29, 9, C_W); FPX(30, 9, C_W); FPX(29, 10, C_N); FPX(30, 10, C_N); FPX(29, 11, C_N); FPX(30, 11, C_N); }
+    else if (p->mood == 2) { FPX(29, 10, C_N); FPX(30, 11, C_N); FPX(29, 12, C_N); }
     else if (p->mood == 1) { FPX(29, 11, C_N); FPX(30, 10, C_N); FPX(31, 11, C_N); }
     else if (p->blink) { FPX(29, 11, C_N); FPX(30, 11, C_N); }
     else { FPX(29, 10, C_N); FPX(30, 10, C_N); FPX(29, 11, C_N); FPX(30, 11, C_N); FPX(29, 10, C_W); }
     FPX(34, 13, C_N);
     if (p->mood == 1) { FPX(32, 15, C_N); FPX(33, 15, C_N); FPX(33, 16, C_P); FPX(29, 13, C_P); FPX(30, 13, C_P); }
+    else if (p->mood == 3) { FPX(32, 15, C_N); FPX(33, 15, C_N); FPX(32, 16, C_N); FPX(33, 16, C_N); }
     else if (p->mood == 2) { FPX(32, 15, C_N); }
     else { FPX(32, 15, C_D); FPX(33, 15, C_D); }
 #undef FPX
@@ -277,6 +279,20 @@ static void compose_fox(uint8_t cv[CH][CW], const FoxPose *p)
     cv_put(cv, CX0 + 37, CY0 + 12 + hdy + wy, C_W);
     cv_put(cv, CX0 + 36, CY0 + 15 + hdy - wy, C_W);
     cv_put(cv, CX0 + 37, CY0 + 16 + hdy - wy, C_W);
+
+    /* coroa dourada da skin "1 milhao" */
+    if (p->crown) {
+        static const char *CR[5] = { "X..X.X..X", "XX.XXX.XX", "XXXXXXXXX", "XRXXGXXRX", "kkkkkkkkk" };
+        for (int r = 0; r < 5; r++)
+            for (int k = 0; k < 9; k++) {
+                char ch = CR[r][k];
+                if (ch == '.') continue;
+                uint32_t col = ch == 'X' ? RGB(255, 205, 40) : (ch == 'R' ? RGB(235, 60, 80) : (ch == 'G' ? RGB(90, 200, 255) : RGB(150, 100, 20)));
+                int idx = C_B5 + 1 + (ch == 'X' ? 0 : (ch == 'R' ? 1 : (ch == 'G' ? 2 : 3)));
+                foxpal[idx] = col;
+                cv_put(cv, CX0 + 23 + k, CY0 + 2 + r + hdy, (uint8_t)idx);
+            }
+    }
 }
 
 /* cores do corpo que pulsam: chama do lampião, núcleo de energia, brilho do cristal */
@@ -367,7 +383,7 @@ static void build_fox(const Style *s)
 
     /* pose parada para o ícone e os testes */
     static uint8_t cv[CH][CW];
-    FoxPose neutral = { 0.f, 0.f, 0.f, 0, 0 };
+    FoxPose neutral = { 0.f, 0.f, 0.f, 0, 0, 0, 0.f };
     compose_fox(cv, &neutral);
     for (int y = 0; y < FH; y++)
         for (int x = 0; x < FW; x++) fox[y][x] = cv[CY0 + y][CX0 + x];
@@ -435,6 +451,13 @@ static struct {
     Fx fx[NFX];
     SLine sl[NSL];
     struct { int on; float x, y, vx, vy, life; } shoot;
+
+    /* segredos da comemoração de 1 milhão de views */
+    int flags, plays, hi, seen, hour;
+    int mirror, xmb, storm, virus_on, hof;
+    float rt, storm_t, storm_next, bolt, bolt_x, bolt_next, scare, thunder_t, virus_t, bark_t;
+    float mash_t, pmash_t, code_t, toast_t;
+    int mash_n, pmash_n, code_pos, toast_a, toast_b, toast_arg, toast_on;
     struct { float x, y, r; int pal, ring; } planet;
 } G;
 
@@ -584,6 +607,25 @@ void kf_audio(int16_t *out, int frames)
                 if (t > 0.4) A.sfx = 0;
                 break;
             }
+            case 8: { /* trovao distante */
+                A.noise ^= A.noise << 13; A.noise ^= A.noise >> 17; A.noise ^= A.noise << 5;
+                double nz = ((A.noise & 0xFFFF) / 32768.0) - 1.0;
+                A.sp += (55.0 + 25.0 * sin(t * 9.0)) / KF_AUDIO_RATE; A.sp -= floor(A.sp);
+                double env = (t < 0.05 ? t / 0.05 : exp(-(t - 0.05) * 2.2));
+                v = (nz * 0.16 + sin(2.0 * 3.14159265358979 * A.sp) * 0.22) * env;
+                if (t > 1.6) A.sfx = 0;
+                break;
+            }
+            case 9: { /* latido: dois "kon" */
+                double u = t < 0.16 ? t : (t >= 0.22 && t < 0.4 ? t - 0.22 : -1.0);
+                if (u >= 0.0) {
+                    f = (t < 0.2 ? 760.0 : 900.0) * (1.0 - 1.6 * u) + 40.0 * sin(u * 60.0);
+                    A.sp += f / KF_AUDIO_RATE; A.sp -= floor(A.sp);
+                    v = (A.sp < 0.35 ? 1.0 : -1.0) * 0.14 * exp(-u * 9.0);
+                } else v = 0.0;
+                if (t > 0.42) A.sfx = 0;
+                break;
+            }
             default: /* fase nova */
                 f = t < 0.08 ? 523.0 : (t < 0.16 ? 659.0 : (t < 0.24 ? 784.0 : 1047.0));
                 A.sp += f / KF_AUDIO_RATE; A.sp -= floor(A.sp);
@@ -693,6 +735,7 @@ static float trail_y(float x)
 static void apply_style(int i)
 {
     G.style = i;
+    G.seen |= 1 << i;
     ST = &STYLES[i];
     build_fox(ST);
     for (int k = 0; k < NSTARS; k++) {
@@ -770,6 +813,7 @@ static void game_toggle(void)
 static void game_start(void)
 {
     G.gs = GS_PLAY;
+    G.plays++;
     G.lives = DF.lives; G.orbs = 0; G.level = 1; G.sc_f = 0.f; G.newbest = 0;
     G.inv = 0.f; G.shake = 0.f; G.flash = 0.f;
     G.spawn_t = 1.2f; G.lvl_banner = 1.6f;

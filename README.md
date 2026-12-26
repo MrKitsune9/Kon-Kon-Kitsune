@@ -74,6 +74,12 @@ escudo, ímã, pontos x2, câmera lenta e explosão. A velocidade sobe com o tem
 Três dificuldades (FACIL, NORMAL, DIFICIL) mudam a velocidade, as vidas, a quantidade de
 obstáculos e a frequência dos itens (tabela `DIFS` em `kitsune_core.c`).
 
+## Segredos da comemoração de 1 milhão de views
+
+O app tem segredos escondidos (coroa dourada, telas falsas, clima, modos secretos...). A dica é só: **fuce tudo**. 🦊
+Tem um **Hall da Fama** nos créditos (aperte o botão de estilo/L1/R1 dentro dos créditos) que conta quantos você já achou.
+O progresso (recordes, segredos, partidas) é salvo automaticamente em todas as plataformas.
+
 ## Compilar
 
 **Testes do núcleo (sem SDL, só gera imagens e confere o áudio):**

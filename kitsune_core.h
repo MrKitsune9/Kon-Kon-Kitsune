@@ -53,6 +53,15 @@ int  kf_test_text(void);                      /* só para testes: confere os tex
 #endif
 
 void kf_toggle_credits(void);
+
+/* segredos da comemoração de 1 milhão de views */
+void kf_secret(int dir);                  /* direcional fora do jogo: 0 cima, 1 baixo, 2 esquerda, 3 direita (código secreto) */
+void kf_toggle_xmb(void);                 /* fundo "Orbis" */
+void kf_toggle_storm(void);               /* tempestade (tecla T no PC) */
+void kf_set_hour(int hour);               /* hora local 0..23 (de noite a tempestade é mais comum); -1 = desconhecida */
+void kf_get_extra(int out[4]);            /* progresso para o front-end salvar: segredos, partidas, recorde, estilos vistos */
+void kf_set_extra(const int in[4]);
+int  kf_secrets_found(void);
 int  kf_is_paused(void);
 
 /* usado só para gerar o ícone */

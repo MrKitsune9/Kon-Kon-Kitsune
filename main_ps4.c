@@ -99,6 +99,51 @@ static double mono_s(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
+/* progresso salvo em /data (mesma pasta do log): recordes, segredos, partidas, estilos vistos */
+#define SAVE_PATH "/data/kon-kon-kitsune.sav"
+static int g_saved[8];
+
+static void save_load(void)
+{
+    char buf[128];
+    int fd = open(SAVE_PATH, O_RDONLY, 0);
+    if (fd < 0) return;
+    int n = (int)read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return;
+    buf[n] = 0;
+    int v[8] = { 0 }, k = 0;
+    for (const char *p = buf; *p && k < 8; ) {      /* 8 numeros separados por espaco */
+        while (*p == ' ' || *p == '\n') p++;
+        if (*p < '0' || *p > '9') break;
+        int x = 0;
+        while (*p >= '0' && *p <= '9') { x = x * 10 + (*p - '0'); if (x > 100000000) x = 100000000; p++; }
+        v[k++] = x;
+    }
+    if (k < 8) return;
+    kf_set_bests(v);
+    if (v[3] >= 0 && v[3] <= KF_LANG_KON) kf_set_language(v[3]);
+    kf_set_extra(v + 4);
+    memcpy(g_saved, v, sizeof g_saved);
+    klog_ext("progresso carregado");
+}
+
+static void save_if_changed(void)
+{
+    int v[8];
+    kf_get_bests(v);
+    v[3] = kf_get_language();
+    kf_get_extra(v + 4);
+    if (!memcmp(v, g_saved, sizeof v)) return;
+    char buf[128];
+    int n = snprintf(buf, sizeof buf, "%d %d %d %d %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+    int fd = open(SAVE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+    if (fd < 0) { klog_ext("nao consegui salvar progresso"); return; }
+    write(fd, buf, (size_t)n);
+    close(fd);
+    memcpy(g_saved, v, sizeof g_saved);
+}
+
 int main(void)
 {
     klog_ext("== Kon-Kon Kitsune: main start");
@@ -163,6 +208,8 @@ int main(void)
         snprintf(lb, sizeof lb, "idioma do console: %d -> %d", sl, lang);
         klog_ext(lb);
     }
+    save_load();
+    {   time_t tt = time(NULL); struct tm *lt = localtime(&tt); kf_set_hour(lt ? lt->tm_hour : -1); }
     klog_ext("kf_init ok");
 
     pthread_t th;
@@ -173,7 +220,7 @@ int main(void)
     uint32_t last = 0;
     double prev = now_s();
     double t_upd = 0, t_rnd = 0;
-    int nfr = 0, nlog = 0;
+    int nfr = 0, nlog = 0, save_tick = 0;
     int dfr = 0, dlog = 0, dclamp = 0;
     float dmax = 0.f;
     double d_t0 = now_s(), d_m0 = mono_s();
@@ -194,6 +241,18 @@ int main(void)
         uint32_t pressed = buttons & ~last;
         last = buttons;
 
+        /* L1 + R1 + Triangulo juntos: fundo Orbis (e nada mais acontece com esses tres botoes) */
+        const uint32_t XMB_MASK = BTN_L1 | BTN_R1 | BTN_TRIANGLE;
+        static int xmb_latch = 0;
+        if ((buttons & XMB_MASK) == XMB_MASK) {
+            if (!xmb_latch) { xmb_latch = 1; kf_toggle_xmb(); }
+            pressed &= ~XMB_MASK;
+        } else if (!(buttons & XMB_MASK)) xmb_latch = 0;
+        if (xmb_latch) pressed &= ~XMB_MASK;
+        if (pressed & BTN_UP) kf_secret(0);
+        if (pressed & BTN_DOWN) kf_secret(1);
+        if (pressed & BTN_LEFT) kf_secret(2);
+        if (pressed & BTN_RIGHT) kf_secret(3);
         if (pressed & BTN_OPTIONS) kf_toggle_game();
         if (pressed & BTN_CROSS) { if (kf_in_game()) kf_game_action(); else kf_next_style(); }
         if (pressed & BTN_R1) { if (!kf_difficulty_step(1)) kf_next_style(); }
@@ -236,6 +295,7 @@ int main(void)
         pthread_mutex_lock(&g_lock);
         kf_update(dt);
         pthread_mutex_unlock(&g_lock);
+        if ((++save_tick & 127) == 0) save_if_changed();
         double tb = now_s();
         kf_render(fb);
         double tc = now_s();
@@ -252,6 +312,7 @@ int main(void)
         if (vr == 0) pv_present(fb); else usleep(16000);
     }
 
+    save_if_changed();
     klog_ext("saindo");
     pv_shutdown();
     sceSystemServiceLoadExec("exit", NULL);

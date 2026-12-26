@@ -78,6 +78,7 @@ void kf_init(void)
     G.pending = -1;
     G.dif = 1;
     G.lang_last = -10.f;
+    G.storm_next = 4.f;
 
     for (int i = 0; i < NSTARS; i++) {
         Star *s = &G.stars[i];
@@ -99,17 +100,170 @@ void kf_init(void)
 
 int kf_style_count(void) { return NSTYLES; }
 void kf_set_style(int i) { G.pending = ((i % NSTYLES) + NSTYLES) % NSTYLES; }
-void kf_next_style(void) { kf_set_style((G.pending >= 0 ? G.pending : G.style) + 1); }
-void kf_prev_style(void) { kf_set_style((G.pending >= 0 ? G.pending : G.style) - 1); }
-void kf_toggle_pause(void) { G.paused = !G.paused; }
-void kf_toggle_credits(void) { G.credits = !G.credits; }
+/* ------------------------------------------------------------------ */
+/* Segredos da comemoração de 1 milhão de views                       */
+/* ------------------------------------------------------------------ */
+#define F_MIL_UNLOCK 1
+#define F_MIL_ON     2
+#define F_VIRUS      4
+#define F_BARK       8
+#define F_XMB       16
+#define F_MIRROR    32
+#define F_STORM     64
+#define F_SECRETS   (F_MIL_UNLOCK | F_VIRUS | F_BARK | F_XMB | F_MIRROR | F_STORM)
+
+static int mil_on(void) { return (G.flags & F_MIL_UNLOCK) && (G.flags & F_MIL_ON); }
+
+/* aviso no meio da tela: duas linhas de texto (b = -1 não tem 2a linha); arg 0/1 preenche o %s com DESLIGADO/LIGADO */
+static void toast(int a, int b, int arg, float secs)
+{
+    G.toast_a = a; G.toast_b = b; G.toast_arg = arg; G.toast_t = secs; G.toast_on = 1;
+}
+
+static void mil_unlock(void)
+{
+    G.flags |= F_MIL_UNLOCK | F_MIL_ON;
+    toast(T_THX1, T_THX2, -1, 6.f);
+    sfx(6);
+}
+
+static void storm_start(void)
+{
+    G.storm_t = 40.f; G.bolt_next = 1.2f; G.bolt = 0.f;
+    G.flags |= F_STORM;
+    toast(T_TOAST_STORM, -1, -1, 2.5f);
+}
+
+static void storm_roll(void)
+{
+    const int night = (G.hour >= 23 || (G.hour >= 0 && G.hour < 5));
+    if ((int)(rnd() % 100u) < (night ? 30 : 5)) storm_start();
+}
+
+static void virus_start(void)
+{
+    G.virus_on = 1; G.virus_t = 0.f; G.credits = 0; G.hof = 0;
+    G.flags |= F_VIRUS;
+    sfx(3);
+}
+
+/* com o "vírus" na tela, o primeiro botão depois de 1,2 s fecha; antes disso os botões são ignorados */
+static int eat_virus(void)
+{
+    if (!G.virus_on) return 0;
+    if (G.virus_t > 1.2f) G.virus_on = 0;
+    return 1;
+}
+
+static void bark_start(void)
+{
+    G.bark_t = 1.3f; G.happy = 1.3f;
+    G.flags |= F_BARK;
+    sfx(9);
+}
+
+/* apertar o botão de ação sem parar: nos créditos vira "vírus"; na tela de voo vira o latido */
+static void mash(void)
+{
+    G.mash_n = (G.rt - G.mash_t < 0.45f) ? G.mash_n + 1 : 1;
+    G.mash_t = G.rt;
+    if (G.mash_n >= 6) {
+        G.mash_n = 0;
+        if (G.credits) virus_start();
+        else if (!G.gs) bark_start();
+    }
+}
+
+void kf_next_style(void)
+{
+    if (eat_virus()) return;
+    mash();
+    if (G.virus_on) return;
+    if (G.credits) { G.hof ^= 1; return; }
+    kf_set_style((G.pending >= 0 ? G.pending : G.style) + 1);
+}
+void kf_prev_style(void)
+{
+    if (eat_virus()) return;
+    if (G.credits) { G.hof ^= 1; return; }
+    kf_set_style((G.pending >= 0 ? G.pending : G.style) - 1);
+}
+void kf_toggle_pause(void)
+{
+    if (eat_virus()) return;
+    if (G.gs == GS_TITLE) {          /* 5 toques seguidos no título do minigame: modo espelho */
+        G.pmash_n = (G.rt - G.pmash_t < 1.2f) ? G.pmash_n + 1 : 1;
+        G.pmash_t = G.rt;
+        if (G.pmash_n >= 5) {
+            G.pmash_n = 0;
+            G.mirror ^= 1; G.flags |= F_MIRROR; G.paused = 0;
+            toast(T_TOAST_MIRROR, -1, G.mirror, 2.5f);
+            sfx(6);
+            return;
+        }
+    }
+    G.paused = !G.paused;
+}
+void kf_toggle_credits(void)
+{
+    if (eat_virus()) return;
+    G.credits = !G.credits; G.hof = 0;
+}
 int kf_is_paused(void) { return G.paused; }
 
+void kf_toggle_xmb(void)
+{
+    if (eat_virus()) return;
+    G.xmb ^= 1; G.flags |= F_XMB;
+    toast(T_TOAST_XMB, -1, G.xmb, 2.5f);
+    sfx(5);
+}
+
+void kf_toggle_storm(void)
+{
+    if (G.storm_t > 0.f) { G.storm_t = 0.f; G.bolt = 0.f; }
+    else storm_start();
+}
+
+/* código secreto no direcional: cima cima baixo baixo esquerda direita esquerda direita (0 cima, 1 baixo, 2 esquerda, 3 direita) */
+void kf_secret(int dir)
+{
+    static const int8_t CODE[8] = { 0, 0, 1, 1, 2, 3, 2, 3 };
+    if (G.gs == GS_PLAY || G.virus_on) return;
+    if (G.rt - G.code_t > 2.f) G.code_pos = 0;
+    G.code_t = G.rt;
+    if (dir == CODE[G.code_pos]) {
+        if (++G.code_pos == 8) {
+            G.code_pos = 0;
+            if (!(G.flags & F_MIL_UNLOCK)) mil_unlock();
+            else { G.flags ^= F_MIL_ON; toast(T_TOAST_MIL, -1, mil_on(), 2.5f); sfx(6); }
+        }
+    } else {
+        G.code_pos = (dir == CODE[0]) ? 1 : 0;
+    }
+}
+
+void kf_set_hour(int h) { G.hour = h; }
+void kf_get_extra(int out[4]) { out[0] = G.flags; out[1] = G.plays; out[2] = G.hi; out[3] = G.seen; }
+void kf_set_extra(const int in[4])
+{
+    G.flags = in[0] & 127;
+    G.plays = in[1] > 0 ? in[1] : 0;
+    G.hi = in[2] > 0 ? in[2] : 0;
+    G.seen |= in[3] & 127;
+}
+int kf_secrets_found(void)
+{
+    int n = 0;
+    for (int b = 1; b <= F_STORM; b <<= 1) if (b & F_SECRETS & G.flags) n++;
+    return n;
+}
+
 /* minigame: os pedidos só viram ação dentro de kf_update (que roda com o áudio travado) */
-void kf_toggle_game(void) { G.p_game = 1; }
+void kf_toggle_game(void) { if (eat_virus()) return; G.p_game = 1; }
 int kf_in_game(void) { return G.gs != GS_OFF; }
-void kf_set_input(float dx, float dy) { G.ix = dx; G.iy = dy; }
-void kf_game_action(void) { G.p_act = 1; }
+void kf_set_input(float dx, float dy) { G.ix = G.mirror ? -dx : dx; G.iy = dy; }
+void kf_game_action(void) { if (eat_virus()) return; G.p_act = 1; }
 int kf_difficulty_step(int dir)     /* só vale na tela de título e no fim de jogo; devolve 1 se usou o botão */
 {
     if (G.gs != GS_TITLE && G.gs != GS_OVER) return 0;
@@ -180,6 +334,11 @@ static void kf_step(float dt);
 void kf_update(float dt)
 {
     if (G.pending >= 0) { apply_style(G.pending); G.pending = -1; }
+    {   /* relógio que não para nem na pausa (vale para os toques seguidos dos segredos) */
+        float r = dt > 0.25f ? 0.25f : dt;
+        G.rt += r;
+        if (G.toast_t > 0.f) { G.toast_t -= r; if (G.toast_t <= 0.f) G.toast_on = 0; }
+    }
     if (G.p_game) { G.p_game = 0; game_toggle(); }
     if (G.p_act) {
         G.p_act = 0;
@@ -211,6 +370,35 @@ static void kf_step(float dt)
     G.tp += dt * 70.f * G.vis;
     if (G.happy > 0.f) G.happy -= dt;
     if (G.hurt > 0.f) G.hurt -= dt;
+    if (G.bark_t > 0.f) G.bark_t -= dt;
+    if (G.virus_on) { G.virus_t += dt; if (G.virus_t > 8.f) G.virus_on = 0; }
+
+    /* progresso do jogo: recorde geral e a skin de 1 milhão (1000 pontos) */
+    if (G.gs == GS_PLAY) {
+        int sc = game_score();
+        if (sc > G.hi) G.hi = sc;
+        if (sc >= 1000 && !(G.flags & F_MIL_UNLOCK)) mil_unlock();
+    }
+
+    /* tempestade rara: chuva, raios suaves e raposa assustada */
+    if (G.storm_t > 0.f) {
+        G.storm_t -= dt;
+        if (G.storm_t <= 0.f) { G.storm_t = 0.f; G.bolt = 0.f; }
+        else {
+            G.bolt_next -= dt;
+            if (G.bolt_next <= 0.f) {
+                G.bolt = 1.f; G.bolt_x = 24.f + rndf() * (KF_W - 48.f);
+                G.bolt_next = 2.5f + rndf() * 4.f;
+                G.scare = 1.3f; G.thunder_t = 0.4f + rndf() * 0.4f;
+            }
+        }
+    } else {
+        G.storm_next -= dt;
+        if (G.storm_next <= 0.f) { G.storm_next = 90.f; storm_roll(); }
+    }
+    if (G.bolt > 0.f) G.bolt -= dt * 2.2f;
+    if (G.scare > 0.f) G.scare -= dt;
+    if (G.thunder_t > 0.f) { G.thunder_t -= dt; if (G.thunder_t <= 0.f) sfx(8); }
 
     for (int i = 0; i < NSTARS; i++) {
         Star *s = &G.stars[i];
@@ -307,8 +495,36 @@ static void draw_sky_body(uint32_t *fb)
     }
 }
 
+/* fundo "Orbis": azul de menu de console com ondas suaves e bolinhas subindo */
+static void draw_xmb(uint32_t *fb)
+{
+    for (int y = 0; y < KF_H; y++) {
+        uint32_t c = lerp_c(RGB(6, 22, 96), RGB(34, 110, 230), (float)y / KF_H);
+        for (int x = 0; x < KF_W; x++) fb[y * KF_W + x] = c;
+    }
+    for (int k = 0; k < 3; k++)
+        for (int x = 0; x < KF_W; x++) {
+            float yc = 58.f + 16.f * k + 12.f * sinf(x * (0.021f + 0.006f * k) + G.t * (0.6f + 0.25f * k) + k * 2.1f);
+            for (int d = -5; d <= 5; d++) {
+                float a = (0.20f - 0.035f * fabsf((float)d)) * (k == 1 ? 0.8f : 1.f);
+                if (a > 0.f) blend(fb, x, (int)yc + d, RGB(190, 220, 255), a);
+            }
+        }
+    for (int i = 0; i < 46; i++) {
+        uint32_t h = hash2(i, 77);
+        float spd = 6.f + (float)(h % 13u);
+        float x = (float)((h >> 8) % KF_W) + 4.f * sinf(G.t * 0.8f + (float)i);
+        float y = (float)KF_H - fmodf(G.t * spd + (float)((h >> 16) % KF_H), (float)KF_H + 6.f);
+        float tw = 0.35f + 0.45f * (0.5f + 0.5f * sinf(G.t * 2.f + (float)i));
+        int sz = (h & 3u) == 0 ? 2 : 1;
+        for (int yy = 0; yy < sz; yy++)
+            for (int xx = 0; xx < sz; xx++) blend(fb, (int)x + xx, (int)y + yy, RGB(255, 255, 255), tw);
+    }
+}
+
 static void draw_background(uint32_t *fb)
 {
+    if (G.xmb) { draw_xmb(fb); return; }
     for (int y = 0; y < KF_H; y++) {
         float k = (float)y / KF_H;
         uint32_t c = lerp_c(ST->sky_top, ST->sky_bot, k * sqrtf(k));
@@ -389,8 +605,50 @@ static void draw_grid(uint32_t *fb)
     for (int x = 0; x < KF_W; x++) blend(fb, x, HORIZON, RGB(255, 140, 230), 0.9f);
 }
 
+static void draw_heart(uint32_t *fb, int x, int y, uint32_t c);
+
+/* trilha da skin "1 milhão": notas de dinheiro, corações e logos X voando atrás da raposa */
+static void draw_trail_mil(uint32_t *fb)
+{
+    const int xend = fox_x() + 12;
+    static const char *XL[5] = { "X...X", ".X.X.", "..X..", ".X.X.", "X...X" };
+    for (int x = 0; x < xend; x++) {
+        float fade = clampf(x / 50.f, 0.f, 1.f);
+        int ty = (int)trail_y((float)x);
+        for (int d = -2; d <= 2; d++)
+            blend(fb, x, ty + d, RGB(255, 205, 60), fade * (d == 0 ? 0.5f : (d == 1 || d == -1 ? 0.28f : 0.12f)));
+    }
+    const float off = G.t * 60.f;
+    const int base = (int)(off / 11.f);
+    const float frac = off - (float)base * 11.f;
+    for (int j = 0; j * 11 < xend + 11; j++) {
+        float x = (float)xend - ((float)j * 11.f + frac);
+        if (x < 6.f) break;
+        float fade = clampf(x / 40.f, 0.f, 1.f);
+        int y = (int)(trail_y(x) + sinf(x * 0.2f + G.t * 6.f) * 1.5f);
+        int ix = (int)x, kind = (((base - j) % 3) + 3) % 3;
+        if (fade < 0.35f) continue;
+        if (kind == 0) {            /* nota de dinheiro */
+            for (int yy = -2; yy <= 2; yy++)
+                for (int xx = -4; xx <= 4; xx++) {
+                    int edge = (yy == -2 || yy == 2 || xx == -4 || xx == 4);
+                    int mid = (xx >= -1 && xx <= 1 && yy >= -1 && yy <= 1);
+                    put(fb, ix + xx, y + yy, edge ? RGB(30, 120, 56) : (mid ? RGB(214, 246, 214) : RGB(84, 184, 104)));
+                }
+            put(fb, ix, y, RGB(40, 130, 60));
+        } else if (kind == 1) {     /* coração */
+            draw_heart(fb, ix - 3, y - 2, RGB(255, 80, 130));
+        } else {                    /* logo X */
+            for (int r = 0; r < 5; r++)
+                for (int k = 0; k < 5; k++)
+                    if (XL[r][k] == 'X') put(fb, ix - 2 + k, y - 2 + r, RGB(244, 244, 250));
+        }
+    }
+}
+
 static void draw_trail(uint32_t *fb)
 {
+    if (mil_on()) { draw_trail_mil(fb); return; }
     const uint32_t *pal = ST->trail;
     const int xend = fox_x() + 12;
 
@@ -668,7 +926,9 @@ static void draw_fox(uint32_t *fb)
     if (!blinking) {
         FoxPose p;
         p.t = G.t; p.speed = sp; p.vy = vy;
-        p.mood = G.hurt > 0.f ? 2 : ((G.happy > 0.f || (!G.gs && fmodf(G.t, 11.f) < 1.4f)) ? 1 : 0);
+        p.mood = G.hurt > 0.f ? 2 : (G.scare > 0.f ? 3 : ((G.happy > 0.f || (!G.gs && fmodf(G.t, 11.f) < 1.4f)) ? 1 : 0));
+        p.crown = mil_on();
+        p.flat = G.scare > 0.f ? 1.f : (G.storm_t > 0.f ? 0.45f : 0.f);
         int cyc = (int)(G.t / 3.1f);
         float bt = G.t - (float)cyc * 3.1f;
         p.blink = (bt < 0.11f && (hash2(cyc, 3) % 4u) != 0) || (bt > 0.25f && bt < 0.36f && (hash2(cyc, 5) % 3u) == 0);
@@ -682,6 +942,17 @@ static void draw_fox(uint32_t *fb)
             }
     }
     draw_shield(fb, fx, fy);
+
+    if (G.bark_t > 0.f && !G.gs) {      /* balão do latido */
+        const char *kk = tr(T_BARK);
+        int w = text_w(kk, 1) + 6, bx = fx + 28, by = fy - 16;
+        if (by < 2) by = 2;
+        float a = clampf(G.bark_t * 3.f, 0.f, 1.f);
+        for (int y = by; y < by + 11; y++)
+            for (int x = bx; x < bx + w; x++) blend(fb, x, y, RGB(255, 255, 255), 0.92f * a);
+        for (int x = bx + 3; x < bx + 8; x++) blend(fb, x, by + 11, RGB(255, 255, 255), 0.92f * a);
+        if (a > 0.5f) draw_text(fb, bx + 3, by + 3, 1, RGB(210, 80, 30), kk);
+    }
 }
 
 /* vagalumes amigos (fogo-fátuo) que seguem a raposa */
@@ -786,8 +1057,11 @@ static void draw_hud(uint32_t *fb)
     if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), tr(T_PAUSE));
 }
 
+static void draw_hof(uint32_t *fb);
+
 static void draw_credits(uint32_t *fb)
 {
+    if (G.hof) { draw_hof(fb); return; }
     const int x0 = 20, y0 = 20, x1 = 220, y1 = 115;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(10, 8, 30), 0.85f);
@@ -801,9 +1075,11 @@ static void draw_credits(uint32_t *fb)
     draw_text_center(fb, 72, 1, RGB(200, 190, 255), tr(T_CR_2));
     draw_text_center(fb, 81, 1, RGB(200, 190, 255), tr(T_CR_3));
     snprintf(cb, sizeof cb, tr(T_CR_LANG), ctl(CT_LANG));
-    draw_text_center(fb, 94, 1, RGB(255, 226, 110), cb);
+    draw_text_center(fb, 90, 1, RGB(255, 226, 110), cb);
+    snprintf(cb, sizeof cb, tr(T_CR_HOF), ctl(CT_LR));
+    draw_text_center(fb, 98, 1, RGB(255, 205, 60), cb);
     snprintf(cb, sizeof cb, tr(T_CR_CLOSE), ctl(CT_CREDITS));
-    draw_text_center(fb, 104, 1, RGB(140, 130, 190), cb);
+    draw_text_center(fb, 106, 1, RGB(140, 130, 190), cb);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1017,18 +1293,158 @@ static void draw_game_hud(uint32_t *fb)
     if (G.paused) draw_text_center(fb, 56, 2, RGB(255, 255, 255), tr(T_PAUSE));
 }
 
+/* tempestade: escurece, chuva diagonal e raios suaves */
+static void draw_weather(uint32_t *fb)
+{
+    if (G.storm_t <= 0.f) return;
+    float k = clampf(fminf((40.f - G.storm_t) / 1.5f, G.storm_t / 1.5f), 0.f, 1.f);
+    for (int y = 0; y < KF_H; y++)
+        for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(8, 12, 44), 0.30f * k);
+    for (int i = 0; i < 80; i++) {
+        uint32_t h = hash2(i, 5);
+        float spd = 230.f + (float)(h % 120u);
+        float x = fmodf((float)(h % 400u) - G.t * spd * 0.28f + 400.f * 10.f, (float)KF_W + 40.f);
+        float y = fmodf((float)((h >> 9) % 160u) + G.t * spd, (float)KF_H + 14.f) - 6.f;
+        for (int j = 0; j < 5; j++) blend(fb, (int)(x + 0.28f * (float)j), (int)y + j, RGB(170, 200, 255), 0.55f * k * (1.f - 0.15f * (float)j));
+    }
+    if (G.bolt > 0.f) {
+        float a = G.bolt * G.bolt;
+        if (G.bolt > 0.55f) {          /* o raio em si, bem fininho */
+            float x = G.bolt_x;
+            for (int y = 0; y < 78; y += 3) {
+                float nx = x + (float)((int)(hash2((int)G.bolt_x, y) % 9u) - 4);
+                int xs = (int)fminf(x, nx), xe = (int)fmaxf(x, nx);
+                for (int xx = xs; xx <= xe; xx++) for (int yy = y; yy < y + 3; yy++) blend(fb, xx, yy, RGB(255, 255, 230), 0.9f);
+                x = nx;
+            }
+        }
+        for (int y = 0; y < KF_H; y++)
+            for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(235, 240, 255), 0.42f * a);
+    }
+}
+
+/* espelha a imagem na horizontal (modo espelho) */
+static void mirror_fb(uint32_t *fb)
+{
+    for (int y = 0; y < KF_H; y++) {
+        uint32_t *r = fb + y * KF_W;
+        for (int x = 0; x < KF_W / 2; x++) { uint32_t t = r[x]; r[x] = r[KF_W - 1 - x]; r[KF_W - 1 - x] = t; }
+    }
+}
+
+/* falso aviso de vírus, no estilo de tela azul */
+static void draw_virus(uint32_t *fb)
+{
+    for (int y = 0; y < KF_H; y++)
+        for (int x = 0; x < KF_W; x++) fb[y * KF_W + x] = RGB(14, 70, 190);
+    for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) { put(fb, 22 + dx, 14 + dy, RGB(255, 255, 255)); put(fb, 36 + dx, 14 + dy, RGB(255, 255, 255)); }
+    for (int x = 0; x < 14; x++) {
+        int up = (x < 3 || x > 10) ? 2 : (x < 5 || x > 8 ? 1 : 0);
+        put(fb, 22 + x, 27 - up, RGB(255, 255, 255)); put(fb, 22 + x, 28 - up, RGB(255, 255, 255));
+    }
+    draw_text(fb, 20, 38, 1, RGB(200, 220, 255), tr(T_VIR_TITLE));
+    draw_text(fb, 20, 48, 1, RGB(255, 255, 255), tr(T_VIR_1));
+    float p = clampf(G.virus_t / 2.5f, 0.f, 1.f);
+    char b[48];
+    snprintf(b, sizeof b, "%s %d%%", tr(T_VIR_2), (int)(p * 100.f));
+    draw_text(fb, 20, 62, 1, RGB(200, 220, 255), b);
+    for (int y = 71; y < 77; y++)
+        for (int x = 20; x < 220; x++) {
+            int fill = x < 20 + (int)(p * 200.f);
+            uint32_t c = (y == 71 || y == 76 || x == 20 || x == 219) ? RGB(255, 255, 255) : (fill ? RGB(120, 235, 140) : RGB(10, 50, 140));
+            put(fb, x, y, c);
+        }
+    if (G.virus_t > 2.5f) {
+        draw_text(fb, 20, 84, 1, RGB(255, 226, 110), tr(T_VIR_3));
+        draw_text(fb, 20, 94, 2, RGB(255, 255, 255), tr(T_VIR_4));
+        int n = (int)((G.virus_t - 2.5f) / 0.18f);
+        if (n > 9) n = 9;
+        for (int i = 0; i < n; i++) {            /* nove caudas em leque */
+            const float ang = ((float)i - 4.f) * 0.22f + 0.12f * sinf(G.t * 3.f + (float)i);
+            const float ca = cosf(ang), sa = sinf(ang);
+            const int bx = 28 + i * 23, by = 128;
+            for (int yy = -22; yy <= 2; yy++)
+                for (int xx = -8; xx <= 8; xx++) {
+                    float u = ((float)yy * -1.f) * ca + (float)xx * sa - 10.f;     /* ao longo da cauda (0 = centro) */
+                    float v = (float)xx * ca - (float)yy * -1.f * sa;
+                    float d = (u * u) / 100.f + (v * v) / 25.f;
+                    if (d > 1.f) continue;
+                    uint32_t c = u > 6.f ? RGB(255, 250, 240) : (d > 0.7f ? RGB(220, 96, 24) : RGB(255, 160, 60));
+                    put(fb, bx + xx, by + yy, c);
+                }
+        }
+    }
+    if (G.virus_t > 1.2f && ((int)(G.virus_t * 2.f) & 1)) {
+        snprintf(b, sizeof b, tr(T_VIR_BACK), ctl(CT_CONFIRM));
+        draw_text(fb, KF_W - 20 - text_w(b, 1), KF_H - 8, 1, RGB(200, 220, 255), b);
+    }
+}
+
+/* Hall da Fama (2a página dos créditos) */
+static void draw_hof(uint32_t *fb)
+{
+    const int x0 = 20, y0 = 14, x1 = 220, y1 = 121;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) blend(fb, x, y, RGB(24, 14, 6), 0.88f);
+    for (int x = x0; x < x1; x++) { put(fb, x, y0, RGB(255, 205, 60)); put(fb, x, y1 - 1, RGB(255, 205, 60)); }
+    for (int y = y0; y < y1; y++) { put(fb, x0, y, RGB(255, 205, 60)); put(fb, x1 - 1, y, RGB(255, 205, 60)); }
+    for (int i = 0; i < 10; i++) {       /* estrelinhas piscando */
+        uint32_t h = hash2(i, 31);
+        int sx = x0 + 4 + (int)(h % (uint32_t)(x1 - x0 - 8)), sy = y0 + 3 + (int)((h >> 10) % 9u);
+        if (((int)(G.t * 3.f) + i) % 3 == 0) { put(fb, sx, sy, RGB(255, 240, 160)); put(fb, sx - 1, sy, RGB(255, 205, 60)); put(fb, sx + 1, sy, RGB(255, 205, 60)); put(fb, sx, sy - 1, RGB(255, 205, 60)); put(fb, sx, sy + 1, RGB(255, 205, 60)); }
+    }
+    char b[64];
+    int rec = G.hi;
+    for (int i = 0; i < 3; i++) if (G.bests[i] > rec) rec = G.bests[i];
+    int sty = 0;
+    for (int i = 0; i < NSTYLES; i++) if (G.seen & (1 << i)) sty++;
+    draw_text_center(fb, y0 + 7, 2, RGB(255, 205, 60), tr(T_HOF_TITLE));
+    draw_text_center(fb, y0 + 25, 1, RGB(255, 255, 255), tr(T_HOF_VIEWS));
+    snprintf(b, sizeof b, tr(T_HOF_STYLES), sty);          draw_text_center(fb, y0 + 39, 1, RGB(255, 226, 150), b);
+    snprintf(b, sizeof b, tr(T_HOF_REC), rec);             draw_text_center(fb, y0 + 48, 1, RGB(255, 226, 150), b);
+    snprintf(b, sizeof b, tr(T_HOF_PLAYS), G.plays);       draw_text_center(fb, y0 + 57, 1, RGB(255, 226, 150), b);
+    snprintf(b, sizeof b, tr(T_HOF_SECRETS), kf_secrets_found()); draw_text_center(fb, y0 + 66, 1, RGB(255, 226, 150), b);
+    draw_text_center(fb, y0 + 80, 1, RGB(255, 140, 180), tr(T_HOF_THANKS));
+    snprintf(b, sizeof b, tr(T_CR_CLOSE), ctl(CT_CREDITS));
+    draw_text_center(fb, y0 + 93, 1, RGB(170, 150, 120), b);
+}
+
+static void draw_toast(uint32_t *fb)
+{
+    if (!G.toast_on) return;
+    char l1[64], l2[64];
+    snprintf(l1, sizeof l1, G.toast_arg >= 0 ? tr(G.toast_a) : "%s", G.toast_arg >= 0 ? (G.toast_arg ? tr(T_ON) : tr(T_OFF)) : tr(G.toast_a));
+    l2[0] = 0;
+    if (G.toast_b >= 0) snprintf(l2, sizeof l2, "%s", tr(G.toast_b));
+    int w = text_w(l1, 1), h = l2[0] ? 24 : 15;
+    if (l2[0] && text_w(l2, 1) > w) w = text_w(l2, 1);
+    w += 14;
+    float a = clampf(G.toast_t * 3.f, 0.f, 1.f);
+    const int x0 = (KF_W - w) / 2, y0 = 70;
+    const uint32_t gold = G.toast_b >= 0 ? RGB(255, 205, 60) : RGB(150, 110, 255);
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++) blend(fb, x, y, RGB(10, 8, 30), 0.88f * a);
+    for (int x = x0; x < x0 + w; x++) { blend(fb, x, y0, gold, a); blend(fb, x, y0 + h - 1, gold, a); }
+    for (int y = y0; y < y0 + h; y++) { blend(fb, x0, y, gold, a); blend(fb, x0 + w - 1, y, gold, a); }
+    if (a > 0.4f) {
+        draw_text_center(fb, y0 + 5, 1, RGB(255, 255, 255), l1);
+        if (l2[0]) draw_text_center(fb, y0 + 14, 1, RGB(255, 226, 110), l2);
+    }
+}
+
 void kf_render(uint32_t *fb)
 {
+    if (G.virus_on) { draw_virus(fb); return; }
     draw_background(fb);
-    draw_life_back(fb);
-    draw_particles(fb);
-    if (ST->bg == BG_GRID) draw_grid(fb);
+    if (!G.xmb) { draw_life_back(fb); draw_particles(fb); }
+    if (ST->bg == BG_GRID && !G.xmb) draw_grid(fb);
     if (G.gs) draw_speed_lines(fb);
     if (G.gs) draw_objects(fb);
     draw_trail(fb);
     draw_sparks(fb);
     draw_wisps(fb);
     draw_fox(fb);
+    draw_weather(fb);
     if (G.gs) {
         draw_fx(fb);
         draw_pops(fb);
@@ -1043,6 +1459,7 @@ void kf_render(uint32_t *fb)
             for (int y = 0; y < KF_H; y++)
                 for (int x = 0; x < KF_W; x++) blend(fb, x, y, RGB(70, 90, 220), a);
         }
+        if (G.mirror) mirror_fb(fb);
         apply_shake(fb);
         if (G.flash > 0.f) {
             float a = G.flash * 1.6f;
@@ -1051,9 +1468,11 @@ void kf_render(uint32_t *fb)
         }
         draw_game_hud(fb);
     } else {
+        if (G.mirror) mirror_fb(fb);
         draw_hud(fb);
         if (G.credits) draw_credits(fb);
     }
+    draw_toast(fb);
     if (G.lang_banner > 0.f) {
         char lb[48];
         const int w = 120, x0 = (KF_W - w) / 2, y0 = 52;
@@ -1133,6 +1552,30 @@ int kf_test_text(void)
             snprintf(b, sizeof b, tr(T_SPEED), 4, 0); bad += t_chk("speed", b, 1, 110, l, k);
             snprintf(b, sizeof b, tr(T_STARS), 999); bad += t_chk("stars", b, 1, 110, l, k);
             snprintf(b, sizeof b, tr(T_LVL), 99); bad += t_chk("lvl", b, 1, 110, l, k);
+            /* segredos da comemoração */
+            bad += t_chk("hof titulo", tr(T_HOF_TITLE), 2, 192, l, k);
+            bad += t_chk("hof views", tr(T_HOF_VIEWS), 1, 192, l, k);
+            bad += t_chk("hof thanks", tr(T_HOF_THANKS), 1, 192, l, k);
+            bad += t_chk("thx1", tr(T_THX1), 1, 220, l, k);
+            bad += t_chk("thx2", tr(T_THX2), 1, 220, l, k);
+            bad += t_chk("storm", tr(T_TOAST_STORM), 1, 220, l, k);
+            bad += t_chk("vir titulo", tr(T_VIR_TITLE), 1, 200, l, k);
+            bad += t_chk("vir 1", tr(T_VIR_1), 1, 200, l, k);
+            bad += t_chk("vir 3", tr(T_VIR_3), 1, 200, l, k);
+            bad += t_chk("vir 4", tr(T_VIR_4), 2, 200, l, k);
+            bad += t_chk("bark", tr(T_BARK), 1, 40, l, k);
+            snprintf(b, sizeof b, "%s 100%%", tr(T_VIR_2)); bad += t_chk("vir 2", b, 1, 200, l, k);
+            snprintf(b, sizeof b, tr(T_VIR_BACK), ctl(CT_CONFIRM)); bad += t_chk("vir back", b, 1, 200, l, k);
+            snprintf(b, sizeof b, tr(T_CR_HOF), ctl(CT_LR)); bad += t_chk("cr hof", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_HOF_STYLES), 7); bad += t_chk("hof styles", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_HOF_REC), 99999); bad += t_chk("hof rec", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_HOF_PLAYS), 99999); bad += t_chk("hof plays", b, 1, 192, l, k);
+            snprintf(b, sizeof b, tr(T_HOF_SECRETS), 6); bad += t_chk("hof secrets", b, 1, 192, l, k);
+            for (int w = 0; w < 3; w++) {
+                const int tid = w == 0 ? T_TOAST_MIRROR : (w == 1 ? T_TOAST_XMB : T_TOAST_MIL);
+                snprintf(b, sizeof b, tr(tid), tr(T_OFF)); bad += t_chk("toast", b, 1, 220, l, k);
+                snprintf(b, sizeof b, tr(tid), tr(T_ON)); bad += t_chk("toast", b, 1, 220, l, k);
+            }
         }
     g_lang = sl; g_kind = sk;
     return bad;
