@@ -121,7 +121,7 @@ static void toast(int a, int b, int arg, float secs);
 enum { ROW_SKIN, ROW_TRAIL, ROW_SONG, NROWS };
 #define N_SKIN 4
 #define N_TRAIL 5      /* 0 do estilo, 1 sakura, 2 onigiri/dango, 3 binario, 4 1 milhao */
-#define N_SONG 3
+#define N_SONG 5
 static const int ROW_N[NROWS] = { N_SKIN, N_TRAIL, N_SONG };
 
 static int cos_bit(int row, int i)
@@ -165,6 +165,8 @@ static void cos_check(void)
     if (G.flags & F_VIRUS) cos_unlock(ROW_TRAIL, 3, T_TR3);
     if (G.noitem_t >= 60.f) cos_unlock(ROW_SONG, 1, T_SG1);
     if ((G.flags & F_CALM) || G.hi >= 1200) cos_unlock(ROW_SONG, 2, T_SG2);
+    if (kf_secrets_found() >= 6) cos_unlock(ROW_SONG, 3, T_SG3);
+    if (G.hi >= 1650) cos_unlock(ROW_SONG, 4, T_SG4);
 }
 
 /* aviso no meio da tela: duas linhas de texto (b = -1 não tem 2a linha); arg 0/1 preenche o %s com DESLIGADO/LIGADO */
@@ -335,7 +337,7 @@ void kf_get_extra(int out[KF_EXTRA_N])
 }
 void kf_set_extra(const int in[KF_EXTRA_N])
 {
-    G.cos = in[4] & 0x377;
+    G.cos = in[4] & 0xF77;
     {
         int sk = in[5] & 15, tr = (in[5] >> 4) & 15, sg = (in[5] >> 8) & 15;
         G.flags = in[0] & 255;
@@ -419,6 +421,20 @@ void kf_test_items(void)
     }
     G.sh_t = 15.f; G.mg_t = 5.f; G.x2_t = 6.f; G.sl_t = 3.f;
 }
+
+int kf_test_stat(int what)
+{
+    int n = 0;
+    switch (what) {
+    case 0: case 1:
+        for (int i = 0; i < NOBJ; i++) if (G.ob[i].on && G.ob[i].kind == (what ? K_GOLD : K_UFO)) n++;
+        return n;
+    case 2: return G.shower_t > 0.f;
+    case 3: return G.combo_best;
+    default: return G.level;
+    }
+}
+void kf_test_no_items(void) { G.item_cd = 999.f; }
 
 int kf_test_powers(void)
 {
@@ -1306,6 +1322,30 @@ static void draw_comet(uint32_t *fb, int x, int y)
             put(fb, x + dx, y + dy, (dx != 0 && dy != 0) ? c : RGB(255, 255, 255));
 }
 
+static void draw_ufo(uint32_t *fb, int x, int y)
+{
+    static const char *U[7] = { "...XXXX...", "..XCCCCX..", ".XXXXXXXX.", "XXXXXXXXXX", "XDXDXDXDXD", ".XXXXXXXX.", "..L....L.." };
+    const int ph = (int)(G.t * 8.f) & 3;
+    for (int r = 0; r < 7; r++)
+        for (int k = 0; k < 10; k++) {
+            char ch = U[r][k];
+            if (ch == '.') continue;
+            uint32_t c = ch == 'X' ? RGB(150, 160, 190) : (ch == 'C' ? RGB(120, 230, 255) : (ch == 'L' ? RGB(255, 226, 110) : (((k >> 1) + ph) & 3) == 0 ? RGB(255, 90, 140) : RGB(70, 76, 110)));
+            put(fb, x - 5 + k, y - 3 + r, c);
+        }
+}
+
+static void draw_gold(uint32_t *fb, int x, int y, float ph)
+{
+    static const char *S[7] = { "...X...", "...X...", "XXXXXXX", ".XXXXX.", "..XXX..", ".XX.XX.", ".X...X." };
+    const float p = 0.5f + 0.5f * sinf(G.t * 9.f + ph);
+    for (int r = 0; r < 7; r++)
+        for (int k = 0; k < 7; k++)
+            if (S[r][k] == 'X') put(fb, x - 3 + k, y - 3 + r, lerp_c(RGB(255, 190, 40), RGB(255, 250, 190), p));
+    blend(fb, x - 5, y, RGB(255, 226, 110), 0.5f * p); blend(fb, x + 5, y, RGB(255, 226, 110), 0.5f * p);
+    blend(fb, x, y - 5, RGB(255, 226, 110), 0.5f * p); blend(fb, x, y + 5, RGB(255, 226, 110), 0.5f * p);
+}
+
 static void draw_objects(uint32_t *fb)
 {
     for (int i = 0; i < NOBJ; i++) {
@@ -1317,6 +1357,8 @@ static void draw_objects(uint32_t *fb)
         case 1: draw_star_orb(fb, x, y, o->ph); break;
         case 2: draw_heart(fb, x - 3, y - 2, RGB(255, 96, 140)); break;
         case 3: draw_comet(fb, x, y); break;
+        case K_UFO: draw_ufo(fb, x, y); break;
+        case K_GOLD: draw_gold(fb, x, y, o->ph); break;
         default: draw_item(fb, o); break;
         }
     }
@@ -1409,6 +1451,12 @@ static void draw_game_hud(uint32_t *fb)
         if (G.lvl_banner > 0.f) {
             snprintf(buf, sizeof buf, tr(T_LVL), G.level);
             draw_text_center(fb, 44, 2, ST->trail[1], buf);
+        }
+        if (G.shower_t > 5.4f && ((int)(G.t * 6.f) & 1))      /* aviso da chuva de meteoros */
+            draw_text_center(fb, 60, 2, RGB(255, 120, 100), tr(T_SHOWER));
+        if (G.combo >= 3) {
+            snprintf(buf, sizeof buf, tr(T_COMBO), G.combo);
+            draw_text_shadow(fb, (KF_W - text_w(buf, 1)) / 2, 14, 1, lerp_c(RGB(255, 226, 110), RGB(255, 120, 200), 0.5f + 0.5f * sinf(G.t * 10.f)), buf);
         }
     }
     if (G.banner > 0.f) {
@@ -1790,6 +1838,8 @@ int kf_test_text(void)
             snprintf(b, sizeof b, tr(T_HOF_STYLES), 7); bad += t_chk("hof styles", b, 1, 192, l, k);
             snprintf(b, sizeof b, tr(T_HOF_REC), 99999); bad += t_chk("hof rec", b, 1, 192, l, k);
             snprintf(b, sizeof b, tr(T_HOF_PLAYS), 99999); bad += t_chk("hof plays", b, 1, 192, l, k);
+            bad += t_chk("shower", tr(T_SHOWER), 2, 224, l, k);
+            snprintf(b, sizeof b, tr(T_COMBO), 99); bad += t_chk("combo", b, 1, 110, l, k);
             snprintf(b, sizeof b, tr(T_HOF_SECRETS), 6); bad += t_chk("hof secrets", b, 1, 192, l, k);
             for (int w = 0; w < 3; w++) {
                 const int tid = w == 0 ? T_TOAST_MIRROR : (w == 1 ? T_TOAST_XMB : T_TOAST_MIL);

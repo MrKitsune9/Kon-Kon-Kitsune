@@ -77,6 +77,7 @@ obstáculos e a frequência dos itens (tabela `DIFS` em `kitsune_core.c`).
 ## Segredos da comemoração de 1 milhão de views
 
 O app tem segredos escondidos (coroa dourada, telas falsas, clima, modos secretos...). A dica é só: **fuce tudo**. 🦊
+No minigame, a partir de certas fases aparecem discos voadores, estrelas douradas, combos e chuvas de meteoros.
 Tem um **Hall da Fama** nos créditos (aperte o botão de estilo/L1/R1 dentro dos créditos) que conta quantos você já achou.
 Nos créditos também tem uma página de **personalizar** (raposas, rastros e músicas que você vai desbloqueando jogando e explorando).
 O progresso (recordes, segredos, cosméticos, partidas) é salvo automaticamente em todas as plataformas.

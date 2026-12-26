@@ -201,7 +201,7 @@ int main(void)
         if (!(ex[4] & (2 << 8))) FAIL("lo-fi nao liberou depois da tempestade");
         /* 60 s sem pegar item -> remix */
         kf_toggle_game(); kf_update(0.1f); kf_game_action();
-        for (int i = 0; i < 1300; i++) { kf_test_set_game(99, 0); kf_update(0.05f); }
+        for (int i = 0; i < 1300; i++) { kf_test_set_game(99, 0); kf_test_no_items(); kf_update(0.05f); }
         kf_get_extra(ex);
         if (!(ex[4] & (1 << 8))) FAIL("remix nao liberou com 60 s sem item");
         kf_toggle_game(); kf_update(0.1f);
@@ -236,6 +236,35 @@ int main(void)
             save_scaled(nm, 4);
         }
         puts("cosmeticos: ok");
+    }
+    {   /* rodada 3: disco voador, estrela dourada, chuva de meteoros, combo e musicas novas */
+        kf_init(); kf_set_language(KF_LANG_PT);
+        kf_toggle_game(); kf_update(0.1f); kf_game_action(); kf_update(0.1f);
+        int ufo = 0, gold = 0, shower = 0, shot = 0;
+        for (int i = 0; i < 12000; i++) {
+            kf_test_set_game(99, -1);
+            kf_set_input(0.f, (float)sin(i * 0.02) );
+            kf_update(0.05f);
+            ufo |= kf_test_stat(0) > 0; gold |= kf_test_stat(1) > 0; shower |= kf_test_stat(2);
+            if (!shot && kf_test_stat(0) && kf_test_stat(1)) { kf_render(fb); save_scaled("r3_cena.ppm", 4); shot = 1; }
+            if (shot == 1 && kf_test_stat(2)) { for (int k = 0; k < 40; k++) kf_update(0.05f); kf_render(fb); save_scaled("r3_chuva.ppm", 4); shot = 2; }
+        }
+        if (!ufo) FAIL("disco voador nunca apareceu");
+        if (!gold) FAIL("estrela dourada nunca apareceu");
+        if (!shower) FAIL("chuva de meteoros nunca veio");
+        if (kf_test_stat(3) < 3) FAIL("combo nunca passou de 2");
+        printf("rodada 3: ufo=%d ouro=%d chuva=%d combo=%d fase=%d\n", ufo, gold, shower, kf_test_stat(3), kf_test_stat(4));
+        for (int sg = 3; sg <= 4; sg++) {       /* musicas novas: som limpo */
+            int e2[KF_EXTRA_N] = { 0, 0, 0, 127, 0xF77, sg << 8, 0, 0 };
+            kf_init(); kf_set_extra(e2);
+            static int16_t au[48000 * 2 * 6];
+            kf_audio(au, 48000 * 6);
+            int pk = 0, clip = 0;
+            for (int i = 0; i < 48000 * 12; i++) { int v = abs(au[i]); if (v > pk) pk = v; if (v >= 29000) clip++; }
+            printf("musica %d: pico=%d\n", sg, pk);
+            if (pk < 3000 || clip > 50) FAIL("musica nova muito baixa ou estourando");
+        }
+        puts("rodada 3: ok");
     }
     kf_init(); kf_set_language(KF_LANG_EN);
     int n = kf_style_count();

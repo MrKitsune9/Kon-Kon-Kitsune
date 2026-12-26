@@ -47,6 +47,8 @@ int  kf_game_score(void);
 void kf_game_info(int *score, int *lives, int *level, int *orbs);
 #ifdef KF_TEST
 void kf_test_set_game(int lives, int orbs);   /* só para testes: -1 mantém o valor */
+int  kf_test_stat(int what);                  /* só para testes: 0 discos voadores, 1 estrelas douradas, 2 chuva de meteoros, 3 melhor combo, 4 fase */
+void kf_test_no_items(void);                  /* só para testes: impede o surgimento de itens */
 void kf_test_items(void);                     /* só para testes: liga todos os poderes e põe um de cada item na tela */
 int  kf_test_powers(void);
 int  kf_test_text(void);                      /* só para testes: confere os textos dos idiomas (0 = tudo certo) */                    /* só para testes: quantos poderes estão ativos (0..4) */

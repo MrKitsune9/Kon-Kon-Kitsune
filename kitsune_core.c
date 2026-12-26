@@ -434,7 +434,7 @@ typedef struct { float x, y, life, maxlife; } Spark;
 #define NOBJ 28
 #define NPOP 10
 enum { GS_OFF = 0, GS_TITLE, GS_PLAY, GS_OVER };
-typedef struct { int on, kind; float x, y, vx, vy, r, ph; } Obj;   /* kind: 0 asteroide, 1 estrela, 2 coração, 3 cometa */
+typedef struct { int on, kind; float x, y, vx, vy, r, ph, y0; } Obj;   /* kind: 0 asteroide, 1 estrela, 2 coração, 3 cometa */
 typedef struct { float x, y, t; } Pop;
 
 /* tipos dos objetos do minigame (Obj.kind) */
@@ -447,6 +447,8 @@ typedef struct { float x, y, t; } Pop;
 #define K_X2     6   /* pontos em dobro */
 #define K_SLOW   7   /* câmera lenta */
 #define K_BLAST  8   /* fogo-fátuo: limpa a tela */
+#define K_UFO    9   /* disco voador: voa em ondas */
+#define K_GOLD  10   /* estrela dourada: vale 50 pontos e enche o combo */
 
 #define NWISP 3
 #define NFX 72
@@ -488,6 +490,8 @@ static struct {
     float mash_t, pmash_t, code_t, toast_t;
     int skin, trail, song, cos, menu_row, dpad_frame;
     float noitem_t;
+    int combo, combo_best;
+    float combo_t, shower_next, shower_t, shower_acc;
     int mash_n, pmash_n, code_pos, toast_a, toast_b, toast_arg, toast_on;
     struct { float x, y, r; int pal, ring; } planet;
 } G;
@@ -517,7 +521,7 @@ static struct { double pl, pb, pk, p2, lp; uint32_t noise; int64_t n; int sfx; d
 static void sfx(int k) { A.sfx = k; A.st = 0.0; A.sp = 0.0; }
 
 /* 4 melodias originais de 32 colcheias (0 = pausa), com baixo e bumbo próprios */
-static const uint8_t LEADS[4][32] = {
+static const uint8_t LEADS[6][32] = {
     { 69, 72, 76, 72, 74, 72, 69, 67,   69, 72, 76, 79, 76, 74, 72, 69,
       67, 71, 74, 71, 72, 69, 67, 64,   64, 67, 69, 72, 71, 69, 67, 0 },
     { 74, 0, 77, 74, 81, 0, 77, 74,     72, 0, 76, 72, 79, 0, 76, 72,
@@ -526,13 +530,20 @@ static const uint8_t LEADS[4][32] = {
       74, 0, 76, 0, 78, 76, 74, 0,      69, 0, 73, 76, 74, 0, 0, 0 },
     { 69, 72, 76, 72, 69, 72, 76, 72,   65, 69, 72, 69, 65, 69, 72, 69,
       67, 71, 74, 71, 67, 71, 74, 71,   64, 67, 71, 67, 64, 67, 71, 76 },
+    /* 4: FESTA (alegre, em dó maior) */
+    { 72, 0, 72, 76, 79, 0, 76, 0,      77, 0, 77, 81, 84, 0, 81, 0,
+      79, 0, 79, 83, 86, 0, 83, 0,      84, 83, 81, 79, 76, 74, 72, 0 },
+    /* 5: ESPACO (lenta e sonhadora) */
+    { 69, 0, 0, 72, 76, 0, 0, 0,        74, 0, 0, 72, 69, 0, 0, 0,
+      67, 0, 0, 71, 74, 0, 0, 0,        72, 0, 71, 69, 64, 0, 0, 0 },
 };
-static const uint8_t BASS_ROOT[4][4] = { { 45, 41, 43, 40 }, { 38, 36, 34, 33 }, { 38, 35, 43, 45 }, { 45, 41, 43, 40 } };
-static const int8_t BASS_OFF[4][8] = {
+static const uint8_t BASS_ROOT[6][4] = { { 45, 41, 43, 40 }, { 38, 36, 34, 33 }, { 38, 35, 43, 45 }, { 45, 41, 43, 40 }, { 48, 41, 43, 48 }, { 45, 41, 43, 45 } };
+static const int8_t BASS_OFF[6][8] = {
     { 0, 0, 12, 0, 0, 0, 7, 12 }, { 0, 0, 12, 0, 0, 12, 0, 7 },
     { 0, 0, 0, 0, 7, 7, 0, 0 },   { 0, 12, 0, 12, 0, 12, 0, 12 },
+    { 0, 0, 12, 0, 0, 0, 12, 7 }, { 0, 0, 0, 0, 7, 7, 0, 0 },
 };
-static const uint8_t KICK_MASK[4] = { 0x11, 0x59, 0x11, 0x55 };
+static const uint8_t KICK_MASK[6] = { 0x11, 0x59, 0x11, 0x55, 0x55, 0x11 };
 
 static double note_freq(int m) { return 440.0 * pow(2.0, (m - 69) / 12.0); }
 
@@ -542,7 +553,8 @@ void kf_audio(int16_t *out, int frames)
 
     const Style *st = ST;
     const int song = G.song;      /* 0 original, 1 remix acelerado, 2 lo-fi calmo */
-    const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0 * (song == 1 ? 0.76 : (song == 2 ? 1.38 : 1.0)); /* colcheias */
+    const int mel = song >= 3 ? song + 1 : st->mel;   /* músicas 3 e 4 trazem melodia própria */
+    const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0 * (song == 1 ? 0.76 : (song == 2 ? 1.38 : (song == 3 ? 0.88 : (song == 4 ? 1.18 : 1.0)))); /* colcheias */
     const double lead_vol = st->wave == W_PULSE ? 0.12 : st->wave == W_TRI ? 0.20 : 0.09;
 
     for (int i = 0; i < frames; i++) {
@@ -555,7 +567,7 @@ void kf_audio(int16_t *out, int frames)
         double mix = 0.0, lead_acc = 0.0;
 
         /* lead */
-        int m = LEADS[st->mel][step];
+        int m = LEADS[mel][step];
         if (m) {
             A.pl += note_freq(m + st->transpose) / KF_AUDIO_RATE;
             A.pl -= floor(A.pl);
@@ -579,7 +591,7 @@ void kf_audio(int16_t *out, int frames)
         } else mix += lead_acc;
 
         /* baixo: triangular */
-        int bm = BASS_ROOT[st->mel][bar] + BASS_OFF[st->mel][step & 7] + st->transpose;
+        int bm = BASS_ROOT[mel][bar] + BASS_OFF[mel][step & 7] + st->transpose;
         A.pb += note_freq(bm) / KF_AUDIO_RATE;
         A.pb -= floor(A.pb);
         double tri_w = 4.0 * fabs(A.pb - 0.5) - 1.0;
@@ -587,7 +599,7 @@ void kf_audio(int16_t *out, int frames)
         mix += tri_w * 0.20 * benv;
 
         /* bumbo */
-        if ((KICK_MASK[st->mel] >> (step & 7)) & 1) {
+        if ((KICK_MASK[mel] >> (step & 7)) & 1) {
             if (tsec < 0.14) {
                 double f = 45.0 + 90.0 * exp(-tsec * 35.0);
                 A.pk += f / KF_AUDIO_RATE;
@@ -858,6 +870,7 @@ static void game_start(void)
     G.gs = GS_PLAY;
     G.plays++;
     G.noitem_t = 0.f;
+    G.combo = 0; G.combo_t = 0.f; G.shower_t = 0.f; G.shower_next = 40.f;
     G.lives = DF.lives; G.orbs = 0; G.level = 1; G.sc_f = 0.f; G.newbest = 0;
     G.inv = 0.f; G.shake = 0.f; G.flash = 0.f;
     G.spawn_t = 1.2f; G.lvl_banner = 1.6f;
@@ -924,6 +937,11 @@ static void spawn(void)
             o->kind = K_STAR; o->x = KF_W + 8.f + k * 13.f; o->y = y0 + sinf(k * 0.9f) * amp;
             o->vx = -sp; o->r = 3.f; o->ph = rndf() * 6.28f;
         }
+    } else if (r < 0.385f && r >= 0.36f) {                        /* estrela dourada */
+        Obj *o = obj_new();
+        if (!o) return;
+        o->kind = K_GOLD; o->x = KF_W + 8.f; o->y = ymin + 8.f + rndf() * (ymax - ymin - 16.f);
+        o->vx = -sp; o->r = 4.f; o->ph = rndf() * 6.28f;
     } else if (r < 0.39f && G.lives < DF.maxlives) {             /* coração (vida extra) */
         Obj *o = obj_new();
         if (!o) return;
@@ -934,6 +952,11 @@ static void spawn(void)
         if (!o) return;
         o->kind = K_COMET; o->x = KF_W + 8.f; o->y = ymin + rndf() * (ymax - ymin);
         o->vx = -sp * 2.3f; o->r = 2.5f;
+    } else if (r > 0.76f && r <= 0.86f && G.level >= DF.comet_lvl + 2) {   /* disco voador */
+        Obj *o = obj_new();
+        if (!o) return;
+        o->kind = K_UFO; o->x = KF_W + 10.f; o->y0 = o->y = 34.f + rndf() * (ymax - ymin - 40.f) + ymin * 0.5f;
+        o->vx = -sp * 0.85f; o->r = 5.f; o->ph = rndf() * 6.28f;
     } else {                                            /* asteroides */
         int n = (G.level >= 4 && (rnd() % 3) == 0) ? 2 : 1;
         for (int k = 0; k < n; k++) {
@@ -963,7 +986,7 @@ static void pickup_item(const Obj *o)
     default:   /* fogo-fátuo: queima asteroides e cometas da tela */
         for (int i = 0; i < NOBJ; i++) {
             Obj *q = &G.ob[i];
-            if (q->on && (q->kind == K_AST || q->kind == K_COMET)) {
+            if (q->on && (q->kind == K_AST || q->kind == K_COMET || q->kind == K_UFO)) {
                 add_burst(q->x, q->y, 6, RGB(190, 120, 255), 50.f);
                 G.sc_f += 5.f;
                 q->on = 0;
@@ -1016,6 +1039,29 @@ static void game_update(float dt)
     if (G.gs != GS_PLAY) return;
 
     G.gt += dt;
+    if (G.combo_t > 0.f) { G.combo_t -= dt; if (G.combo_t <= 0.f) G.combo = 0; }
+
+    /* chuva de meteoros: aviso de 1,6 s e depois uma saraivada de asteroides pequenos na diagonal */
+    if (G.level >= 4) {
+        if (G.shower_t <= 0.f) {
+            G.shower_next -= dt;
+            if (G.shower_next <= 0.f) { G.shower_t = 7.f; G.shower_acc = 0.f; G.shower_next = 45.f + 20.f * rndf(); sfx(5); }
+        } else {
+            G.shower_t -= dt;
+            if (G.shower_t < 5.4f) {
+                G.shower_acc -= dt;
+                if (G.shower_acc <= 0.f) {
+                    G.shower_acc = 0.30f * DF.spawn;
+                    Obj *o = obj_new();
+                    if (o) {
+                        o->kind = K_AST; o->r = 2.5f + rndf() * 2.f;
+                        o->x = 150.f + rndf() * 110.f; o->y = 8.f + rndf() * 10.f;
+                        o->vx = -game_speed() * 1.3f; o->vy = 34.f + 22.f * rndf(); o->ph = rndf() * 6.28f;
+                    }
+                }
+            }
+        }
+    }
     G.sc_f += dt * 4.f * f * (G.x2_t > 0.f ? 2.f : 1.f);
     int lvl = 1 + game_score() / 150;
     if (lvl > G.level) { G.level = lvl; G.lvl_banner = 1.6f; sfx(5); }
@@ -1037,6 +1083,7 @@ static void game_update(float dt)
         if (!o->on) continue;
         o->x += o->vx * wdt;
         o->y += o->vy * wdt;
+        if (o->kind == K_UFO) o->y = o->y0 + sinf(G.gt * 2.4f + o->ph) * 17.f;
         if (o->vy != 0.f && (o->y < 14.f || o->y > KF_H - 18.f)) o->vy = -o->vy;
         if (o->x < -30.f) { o->on = 0; continue; }
 
@@ -1051,21 +1098,27 @@ static void game_update(float dt)
 
         float cx = clampf(o->x, rx0, rx1), cy = clampf(o->y, ry0, ry1);
         float dx = o->x - cx, dy = o->y - cy;
-        float rr = (o->kind == K_AST || o->kind == K_COMET) ? o->r - 1.f : o->r + 3.f;
+        float rr = (o->kind == K_AST || o->kind == K_COMET || o->kind == K_UFO) ? o->r - 1.f : o->r + 3.f;
         if (dx * dx + dy * dy > rr * rr) continue;
 
-        if (o->kind == K_STAR) {
+        if (o->kind == K_STAR || o->kind == K_GOLD) {
             G.orbs++;
             if (G.x2_t > 0.f) G.bonus += 10;
+            G.combo = (G.combo_t > 0.f) ? G.combo + 1 : 1;
+            G.combo_t = o->kind == K_GOLD ? 2.4f : 1.5f;
+            if (G.combo > G.combo_best) G.combo_best = G.combo;
+            if (G.combo >= 3) G.bonus += (G.combo > 10 ? 10 : G.combo);
+            if (o->kind == K_GOLD) { G.bonus += 50; G.combo += 2; sfx(6); }
             G.happy = 0.6f;
             add_pop(o->x, o->y); add_burst(o->x, o->y, 5, RGB(255, 226, 110), 45.f);
-            sfx(1); o->on = 0;
+            if (o->kind == K_STAR) sfx(1);
+            o->on = 0;
         } else if (o->kind == K_HEART) {
             if (G.lives < DF.maxlives) G.lives++;
             G.happy = 0.9f;
             add_pop(o->x, o->y); add_burst(o->x, o->y, 8, RGB(255, 96, 140), 55.f);
             sfx(4); o->on = 0;
-        } else if (o->kind >= K_SHIELD) {
+        } else if (o->kind >= K_SHIELD && o->kind <= K_BLAST) {
             pickup_item(o);
             o->on = 0;
         } else if (G.inv <= 0.f) {
@@ -1073,12 +1126,13 @@ static void game_update(float dt)
                 G.sh_t = 0.f; G.inv = 0.9f; G.shake = 0.15f; G.happy = 0.f;
                 add_burst(cx0, cy0, 16, PU_COL[0], 80.f);
                 sfx(7);
-                if (o->kind == K_COMET) o->on = 0;
+                if (o->kind == K_COMET || o->kind == K_UFO) o->on = 0;
                 continue;
             }
             G.lives--; G.inv = 1.6f; G.shake = 0.3f; G.flash = 0.25f; G.hurt = 0.9f; G.happy = 0.f; sfx(2);
             add_burst(cx0, cy0, 12, RGB(255, 120, 100), 70.f);
-            if (o->kind == K_COMET) o->on = 0;
+            G.combo = 0; G.combo_t = 0.f;
+            if (o->kind == K_COMET || o->kind == K_UFO) o->on = 0;
             if (G.lives <= 0) {
                 G.lives = 0; G.gs = GS_OVER; G.shake = 0.5f; sfx(3);
                 G.sh_t = G.mg_t = G.x2_t = G.sl_t = 0.f;
