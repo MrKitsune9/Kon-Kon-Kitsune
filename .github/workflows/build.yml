@@ -87,10 +87,96 @@ jobs:
           name: android
           path: dist/Kon-Kon-Kitsune-android.apk
 
+  windows-old:
+    name: Windows antigo (XP / Vista / 7)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686 binutils-mingw-w64-i686 zip
+      - run: |
+          D=dist/Kon-Kon-Kitsune-windows-old
+          mkdir -p $D
+          i686-w64-mingw32-windres -I windows windows/icon.rc -O coff -o windows/icon32.o
+          i686-w64-mingw32-gcc -O2 -Wall -Wextra -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -D__USE_MINGW_ANSI_STDIO=1 \
+              -static -static-libgcc -mwindows -Wl,--major-subsystem-version=5 -Wl,--minor-subsystem-version=1 \
+              -o $D/KonKonKitsune-xp.exe main_win32.c kitsune_core.c windows/icon32.o -lwinmm -lgdi32 -luser32 -lm
+          cp README.md LICENSE $D/
+          printf 'Kon-Kon Kitsune - versao para Windows XP, Vista e 7 (32 bits, sem DLLs extras).\r\nAbra KonKonKitsune-xp.exe. Funciona tambem no Windows novo, mas la prefira o zip "windows".\r\nO progresso fica em %%APPDATA%%\\KonKonKitsune.\r\n' > $D/LEIA-ME.txt
+          cd dist && zip -r Kon-Kon-Kitsune-windows-old.zip Kon-Kon-Kitsune-windows-old
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-old
+          path: dist/Kon-Kon-Kitsune-windows-old.zip
+
+  macos:
+    name: macOS
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: VERSION=${{ github.ref_name }} ./macos/build_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/Kon-Kon-Kitsune-macos.zip
+
+  ios:
+    name: iPhone / iPad (iOS 12+)
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: BUILD=${{ github.run_number }} ./ios/build_ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/Kon-Kon-Kitsune-ios.ipa
+
+  portmaster:
+    name: PortMaster (aarch64)
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      # Debian bullseye = glibc antiga, para rodar em firmwares de portateis mais velhos
+      - run: |
+          docker run --rm -v "$PWD":/src -w /src arm64v8/debian:bullseye bash -c \
+            "apt-get update && apt-get install -y gcc libsdl2-dev && gcc -O2 -Wall -Wextra -o kon-kon-kitsune main_sdl.c kitsune_core.c \$(sdl2-config --cflags --libs) -lm"
+          G=dist/portmaster/konkonkitsune
+          mkdir -p $G/conf
+          cp kon-kon-kitsune $G/
+          cp portmaster/konkonkitsune.gptk $G/
+          cp portmaster/port.json $G/
+          cp portmaster/KonKonKitsune.sh dist/portmaster/
+          cp README.md LICENSE $G/
+          cd dist/portmaster && sudo apt-get install -y zip && zip -r ../Kon-Kon-Kitsune-portmaster.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portmaster
+          path: dist/Kon-Kon-Kitsune-portmaster.zip
+
+  wii:
+    name: Nintendo Wii
+    needs: test
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitppc:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y zip
+      - run: |
+          make -f Makefile.wii package
+          cp README.md LICENSE dist/wii/apps/KonKonKitsune/ 2>/dev/null || true
+          cd dist/wii && zip -r ../Kon-Kon-Kitsune-wii.zip apps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wii
+          path: dist/Kon-Kon-Kitsune-wii.zip
+
   release:
     name: Publicar release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, android]
+    needs: [linux, windows, windows-old, android, macos, ios, portmaster, wii]
     runs-on: ubuntu-latest
     permissions:
       contents: write

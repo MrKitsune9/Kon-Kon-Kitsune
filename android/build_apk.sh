@@ -30,16 +30,15 @@ done
 sed -i 's|<activity android:name="SDLActivity"|<activity android:name="SDLActivity" android:screenOrientation="sensorLandscape"|' \
   "$PROJ/app/src/main/AndroidManifest.xml"
 
-# gradle: id do app, versão, só celulares ARM
+# gradle: id do app, versão; ABIs: ARM 32/64 bits (celulares) e x86/x86_64 (tablets Intel, emuladores, Chromebooks)
 G="$PROJ/app/build.gradle"
 sed -i "s|defaultConfig {|defaultConfig {\n        applicationId \"com.mrkitsune9.konkonkitsune\"|" "$G"
 sed -i "s|versionCode 1|versionCode $VCODE|; s|versionName \"1.0\"|versionName \"$VERSION\"|" "$G"
-sed -i "s|abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'|abiFilters 'armeabi-v7a', 'arm64-v8a'|" "$G"
 sed -i "s|APP_PLATFORM=android-19|APP_PLATFORM=android-21|; s|minSdkVersion 19|minSdkVersion 21|" "$G"
 if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
   sed -i "s|compileSdkVersion 34|compileSdkVersion 34\n    ndkPath \"$ANDROID_NDK_LATEST_HOME\"|" "$G"
 fi
-sed -i 's|APP_ABI := .*|APP_ABI := armeabi-v7a arm64-v8a|' "$PROJ/app/jni/Application.mk"
+sed -i 's|APP_ABI := .*|APP_ABI := armeabi-v7a arm64-v8a x86 x86_64|' "$PROJ/app/jni/Application.mk"
 
 [ -n "${SKIP_GRADLE:-}" ] && { echo "(sem gradle: só montou o projeto em $PROJ)"; exit 0; }
 ( cd "$PROJ" && chmod +x gradlew && ./gradlew --no-daemon assembleDebug )

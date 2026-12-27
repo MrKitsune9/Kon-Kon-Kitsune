@@ -1,0 +1,1307 @@
+From 7f696aba77ece86a52ff96f012150ccc290aa288 Mon Sep 17 00:00:00 2001
+From: MrKitsune9 <341139051+MrKitsune9@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 18:44:52 +0000
+Subject: [PATCH] Rodada 4: Windows antigo, Wii, iOS, macOS, PortMaster,
+ Android x86
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01B3MRqbMkBfnjmpw5SYL9vF
+---
+ .github/workflows/build.yml   |  88 +++++++-
+ Makefile.wii                  |  28 +++
+ README.md                     |  12 +-
+ android/build_apk.sh          |   5 +-
+ ios/Info.plist                |  31 +++
+ ios/LaunchScreen.storyboard   |  21 ++
+ ios/build_ios.sh              |  40 ++++
+ macos/Info.plist              |  17 ++
+ macos/build_macos.sh          |  33 +++
+ main_sdl.c                    |  18 +-
+ main_wii.c                    | 342 +++++++++++++++++++++++++++++++
+ main_win32.c                  | 368 ++++++++++++++++++++++++++++++++++
+ portmaster/KonKonKitsune.sh   |  35 ++++
+ portmaster/konkonkitsune.gptk |   2 +
+ portmaster/port.json          |  19 ++
+ wii/icon.png                  | Bin 0 -> 1034 bytes
+ wii/meta.xml                  |  12 ++
+ 17 files changed, 1060 insertions(+), 11 deletions(-)
+ create mode 100644 Makefile.wii
+ create mode 100644 ios/Info.plist
+ create mode 100644 ios/LaunchScreen.storyboard
+ create mode 100755 ios/build_ios.sh
+ create mode 100644 macos/Info.plist
+ create mode 100755 macos/build_macos.sh
+ create mode 100644 main_wii.c
+ create mode 100644 main_win32.c
+ create mode 100755 portmaster/KonKonKitsune.sh
+ create mode 100644 portmaster/konkonkitsune.gptk
+ create mode 100644 portmaster/port.json
+ create mode 100644 wii/icon.png
+ create mode 100644 wii/meta.xml
+
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 85f7f9a..a5ba085 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -87,10 +87,96 @@ jobs:
+           name: android
+           path: dist/Kon-Kon-Kitsune-android.apk
+ 
++  windows-old:
++    name: Windows antigo (XP / Vista / 7)
++    needs: test
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686 binutils-mingw-w64-i686 zip
++      - run: |
++          D=dist/Kon-Kon-Kitsune-windows-old
++          mkdir -p $D
++          i686-w64-mingw32-windres -I windows windows/icon.rc -O coff -o windows/icon32.o
++          i686-w64-mingw32-gcc -O2 -Wall -Wextra -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -D__USE_MINGW_ANSI_STDIO=1 \
++              -static -static-libgcc -mwindows -Wl,--major-subsystem-version=5 -Wl,--minor-subsystem-version=1 \
++              -o $D/KonKonKitsune-xp.exe main_win32.c kitsune_core.c windows/icon32.o -lwinmm -lgdi32 -luser32 -lm
++          cp README.md LICENSE $D/
++          printf 'Kon-Kon Kitsune - versao para Windows XP, Vista e 7 (32 bits, sem DLLs extras).\r\nAbra KonKonKitsune-xp.exe. Funciona tambem no Windows novo, mas la prefira o zip "windows".\r\nO progresso fica em %%APPDATA%%\\KonKonKitsune.\r\n' > $D/LEIA-ME.txt
++          cd dist && zip -r Kon-Kon-Kitsune-windows-old.zip Kon-Kon-Kitsune-windows-old
++      - uses: actions/upload-artifact@v4
++        with:
++          name: windows-old
++          path: dist/Kon-Kon-Kitsune-windows-old.zip
++
++  macos:
++    name: macOS
++    needs: test
++    runs-on: macos-14
++    steps:
++      - uses: actions/checkout@v4
++      - run: VERSION=${{ github.ref_name }} ./macos/build_macos.sh
++      - uses: actions/upload-artifact@v4
++        with:
++          name: macos
++          path: dist/Kon-Kon-Kitsune-macos.zip
++
++  ios:
++    name: iPhone / iPad (iOS 12+)
++    needs: test
++    runs-on: macos-14
++    steps:
++      - uses: actions/checkout@v4
++      - run: BUILD=${{ github.run_number }} ./ios/build_ios.sh
++      - uses: actions/upload-artifact@v4
++        with:
++          name: ios
++          path: dist/Kon-Kon-Kitsune-ios.ipa
++
++  portmaster:
++    name: PortMaster (aarch64)
++    needs: test
++    runs-on: ubuntu-24.04-arm
++    steps:
++      - uses: actions/checkout@v4
++      # Debian bullseye = glibc antiga, para rodar em firmwares de portateis mais velhos
++      - run: |
++          docker run --rm -v "$PWD":/src -w /src arm64v8/debian:bullseye bash -c \
++            "apt-get update && apt-get install -y gcc libsdl2-dev && gcc -O2 -Wall -Wextra -o kon-kon-kitsune main_sdl.c kitsune_core.c \$(sdl2-config --cflags --libs) -lm"
++          G=dist/portmaster/konkonkitsune
++          mkdir -p $G/conf
++          cp kon-kon-kitsune $G/
++          cp portmaster/konkonkitsune.gptk $G/
++          cp portmaster/port.json $G/
++          cp portmaster/KonKonKitsune.sh dist/portmaster/
++          cp README.md LICENSE $G/
++          cd dist/portmaster && sudo apt-get install -y zip && zip -r ../Kon-Kon-Kitsune-portmaster.zip .
++      - uses: actions/upload-artifact@v4
++        with:
++          name: portmaster
++          path: dist/Kon-Kon-Kitsune-portmaster.zip
++
++  wii:
++    name: Nintendo Wii
++    needs: test
++    runs-on: ubuntu-latest
++    container: devkitpro/devkitppc:latest
++    steps:
++      - uses: actions/checkout@v4
++      - run: apt-get update && apt-get install -y zip
++      - run: |
++          make -f Makefile.wii package
++          cp README.md LICENSE dist/wii/apps/KonKonKitsune/ 2>/dev/null || true
++          cd dist/wii && zip -r ../Kon-Kon-Kitsune-wii.zip apps
++      - uses: actions/upload-artifact@v4
++        with:
++          name: wii
++          path: dist/Kon-Kon-Kitsune-wii.zip
++
+   release:
+     name: Publicar release
+     if: startsWith(github.ref, 'refs/tags/v')
+-    needs: [linux, windows, android]
++    needs: [linux, windows, windows-old, android, macos, ios, portmaster, wii]
+     runs-on: ubuntu-latest
+     permissions:
+       contents: write
+diff --git a/Makefile.wii b/Makefile.wii
+new file mode 100644
+index 0000000..b50a430
+--- /dev/null
++++ b/Makefile.wii
+@@ -0,0 +1,28 @@
++# Kon-Kon Kitsune para Nintendo Wii (precisa do devkitPro/devkitPPC e das libs libogc, libfat, asndlib)
++#   make -f Makefile.wii          -> boot.dol
++#   make -f Makefile.wii package  -> dist/wii/apps/KonKonKitsune/ (pasta para copiar no cartao SD)
++ifeq ($(strip $(DEVKITPPC)),)
++$(error Defina DEVKITPPC (devkitPro). Ex.: export DEVKITPRO=/opt/devkitpro; export DEVKITPPC=$$DEVKITPRO/devkitPPC)
++endif
++DEVKITPRO ?= /opt/devkitpro
++CC      := $(DEVKITPPC)/bin/powerpc-eabi-gcc
++LIBOGC  := $(DEVKITPRO)/libogc
++MACHDEP := -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float
++CFLAGS  := -O2 -Wall -std=gnu99 $(MACHDEP) -I$(LIBOGC)/include -I.
++LDFLAGS := $(MACHDEP) -L$(LIBOGC)/lib/wii
++LIBS    := -lasnd -lfat -lwiiuse -lbte -logc -lm
++ELF2DOL := $(firstword $(wildcard $(DEVKITPRO)/tools/bin/elf2dol $(DEVKITPPC)/bin/elf2dol))
++
++boot.dol: boot.elf
++	$(ELF2DOL) boot.elf boot.dol
++
++boot.elf: main_wii.c kitsune_core.c kitsune_core_2.inc kitsune_text.inc body_sprites.h kitsune_core.h
++	$(CC) $(CFLAGS) -o $@ main_wii.c kitsune_core.c $(LDFLAGS) $(LIBS)
++
++package: boot.dol
++	mkdir -p dist/wii/apps/KonKonKitsune
++	cp boot.dol wii/meta.xml wii/icon.png dist/wii/apps/KonKonKitsune/
++
++clean:
++	rm -f boot.elf boot.dol
++.PHONY: package clean
+diff --git a/README.md b/README.md
+index 001159c..60d6ce9 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Uma raposa kitsune voando pelo espaço, com rastro, fundo animado e música chip
+ **7 estilos**, e um **minigame escondido** (*Kitsune à Deriva*) com itens, dificuldade e
+ velocidade que aumenta aos poucos. Feito por **Mr.Kitsune9**.
+ 
+-Roda no **Windows, Linux, Android** e **PS4 (homebrew)**. Tudo é original e gerado por código:
++Roda no **Windows (de XP ao 11), Linux, macOS, Android (inclusive x86 e 32 bits), iPhone/iPad (iOS 12+), PortMaster, Nintendo Wii** e **PS4 (homebrew)**. Tudo é original e gerado por código:
+ as raposas são formas desenhadas pixel a pixel, as músicas são sintetizadas em tempo real,
+ e o repositório **não tem nenhum arquivo de arte ou áudio de terceiros**.
+ 
+@@ -17,7 +17,12 @@ Na aba **[Releases](../../releases)** (cada arquivo vem com `SHA256SUMS.txt` par
+ | Plataforma | Arquivo | Como usar |
+ |---|---|---|
+ | Windows | `Kon-Kon-Kitsune-windows.zip` | extraia tudo e abra `KonKonKitsune.exe` |
+-| Android | `Kon-Kon-Kitsune-android.apk` | instale (permita "fontes desconhecidas") |
++| Windows XP / Vista / 7 | `Kon-Kon-Kitsune-windows-old.zip` | extraia e abra `KonKonKitsune-xp.exe` (32 bits, sem DLLs) |
++| macOS | `Kon-Kon-Kitsune-macos.zip` | extraia; no 1º uso clique com o botão direito > Abrir |
++| iPhone / iPad (iOS 12+) | `Kon-Kon-Kitsune-ios.ipa` | sem assinatura: instale com [AltStore](https://altstore.io) ou Sideloadly |
++| PortMaster | `Kon-Kon-Kitsune-portmaster.zip` | extraia em `/roms/ports` do portátil (aarch64); Select+Start sai |
++| Nintendo Wii | `Kon-Kon-Kitsune-wii.zip` | copie a pasta `apps` para o cartão SD e abra no Homebrew Channel |
++| Android 5.0+ | `Kon-Kon-Kitsune-android.apk` | celulares, tablets, 32 bits, x86 e emuladores; permita "fontes desconhecidas" |
+ | Linux | `Kon-Kon-Kitsune-linux.tar.gz` | precisa do pacote `libsdl2` instalado |
+ | PS4 | compile você mesmo (veja abaixo) | precisa de PS4 com homebrew |
+ 
+@@ -128,6 +133,8 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
+ - PC e Android: versões novas. O front-end SDL foi compilado e rodou sem janela (driver dummy);
+   **os controles de toque e o APK ainda precisam de teste em aparelho real**. Se algo falhar,
+   abra uma [issue](../../issues) dizendo o aparelho e a versão do Android.
++- Windows antigo, macOS, iOS, PortMaster e Wii: **compilam no GitHub, mas ainda não foram testados
++  em aparelho real** (o Windows antigo só foi conferido por análise das DLLs usadas). Relatos são bem-vindos.
+ 
+ ## Arquivos
+ 
+@@ -136,6 +143,7 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
+ - `body_sprites.h`: os desenhos dos corpos, em letras (um caractere = um pixel); dá para redesenhar
+ - `main_sdl.c`: Windows, Linux e Android (SDL2, teclado, controle e toque)
+ - `main_ps4.c`, `ps4_video.c/.h`, `Makefile`: PS4
++- `main_win32.c`: Windows XP/Vista/7 (Win32 puro) · `main_wii.c`, `Makefile.wii`, `wii/`: Wii · `ios/`, `macos/`, `portmaster/`: pacotes dessas plataformas
+ - `android/`: script e arquivos do APK · `windows/`: recurso do ícone do `.exe`
+ - `test_host.c`, `Makefile.host`: testes · `tools/`: utilitários · `preview/`: imagens
+ 
+diff --git a/android/build_apk.sh b/android/build_apk.sh
+index 469c6de..e0fb13f 100755
+--- a/android/build_apk.sh
++++ b/android/build_apk.sh
+@@ -30,16 +30,15 @@ done
+ sed -i 's|<activity android:name="SDLActivity"|<activity android:name="SDLActivity" android:screenOrientation="sensorLandscape"|' \
+   "$PROJ/app/src/main/AndroidManifest.xml"
+ 
+-# gradle: id do app, versão, só celulares ARM
++# gradle: id do app, versão; ABIs: ARM 32/64 bits (celulares) e x86/x86_64 (tablets Intel, emuladores, Chromebooks)
+ G="$PROJ/app/build.gradle"
+ sed -i "s|defaultConfig {|defaultConfig {\n        applicationId \"com.mrkitsune9.konkonkitsune\"|" "$G"
+ sed -i "s|versionCode 1|versionCode $VCODE|; s|versionName \"1.0\"|versionName \"$VERSION\"|" "$G"
+-sed -i "s|abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'|abiFilters 'armeabi-v7a', 'arm64-v8a'|" "$G"
+ sed -i "s|APP_PLATFORM=android-19|APP_PLATFORM=android-21|; s|minSdkVersion 19|minSdkVersion 21|" "$G"
+ if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+   sed -i "s|compileSdkVersion 34|compileSdkVersion 34\n    ndkPath \"$ANDROID_NDK_LATEST_HOME\"|" "$G"
+ fi
+-sed -i 's|APP_ABI := .*|APP_ABI := armeabi-v7a arm64-v8a|' "$PROJ/app/jni/Application.mk"
++sed -i 's|APP_ABI := .*|APP_ABI := armeabi-v7a arm64-v8a x86 x86_64|' "$PROJ/app/jni/Application.mk"
+ 
+ [ -n "${SKIP_GRADLE:-}" ] && { echo "(sem gradle: só montou o projeto em $PROJ)"; exit 0; }
+ ( cd "$PROJ" && chmod +x gradlew && ./gradlew --no-daemon assembleDebug )
+diff --git a/ios/Info.plist b/ios/Info.plist
+new file mode 100644
+index 0000000..1f118c1
+--- /dev/null
++++ b/ios/Info.plist
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++  <key>CFBundleDevelopmentRegion</key><string>en</string>
++  <key>CFBundleExecutable</key><string>KonKonKitsune</string>
++  <key>CFBundleIdentifier</key><string>com.mrkitsune9.konkonkitsune</string>
++  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
++  <key>CFBundleName</key><string>Kon-Kon Kitsune</string>
++  <key>CFBundleDisplayName</key><string>Kon-Kon Kitsune</string>
++  <key>CFBundlePackageType</key><string>APPL</string>
++  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
++  <key>CFBundleVersion</key><string>@BUILD@</string>
++  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
++  <key>MinimumOSVersion</key><string>12.0</string>
++  <key>LSRequiresIPhoneOS</key><true/>
++  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
++  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
++  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
++  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
++  <key>UIStatusBarHidden</key><true/>
++  <key>UIViewControllerBasedStatusBarAppearance</key><false/>
++  <key>UIRequiresFullScreen</key><true/>
++  <key>UILaunchStoryboardName</key><string>LaunchScreen</string>
++  <key>CFBundleIcons</key>
++  <dict><key>CFBundlePrimaryIcon</key><dict>
++    <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string><string>AppIcon76x76</string></array>
++    <key>CFBundleIconName</key><string>AppIcon</string>
++  </dict></dict>
++</dict>
++</plist>
+diff --git a/ios/LaunchScreen.storyboard b/ios/LaunchScreen.storyboard
+new file mode 100644
+index 0000000..d029c90
+--- /dev/null
++++ b/ios/LaunchScreen.storyboard
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="13122.16" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
++    <dependencies>
++        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="13104.12"/>
++    </dependencies>
++    <scenes>
++        <scene sceneID="EHf-IW-A2E">
++            <objects>
++                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
++                    <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
++                        <rect key="frame" x="0.0" y="0.0" width="667" height="375"/>
++                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
++                        <color key="backgroundColor" red="0.035" green="0.03" blue="0.13" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
++                    </view>
++                </viewController>
++                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ool" userLabel="First Responder" sceneMemberID="firstResponder"/>
++            </objects>
++            <point key="canvasLocation" x="53" y="375"/>
++        </scene>
++    </scenes>
++</document>
+diff --git a/ios/build_ios.sh b/ios/build_ios.sh
+new file mode 100755
+index 0000000..3bd1a27
+--- /dev/null
++++ b/ios/build_ios.sh
+@@ -0,0 +1,40 @@
++#!/usr/bin/env bash
++# Gera dist/Kon-Kon-Kitsune-ios.ipa (SEM assinatura; instale com AltStore ou Sideloadly). iOS 12.0 ou mais novo, arm64.
++# Rode em um Mac com Xcode. iPhone 5s ate X e iPads com A7 ou mais novos.
++set -euo pipefail
++ROOT="$(cd "$(dirname "$0")/.." && pwd)"
++W="$ROOT/build-ios"; VERSION="${VERSION:-1.1}"; BUILD="${BUILD:-1}"
++SDLV=2.30.9
++rm -rf "$W"; mkdir -p "$W" "$ROOT/dist"; cd "$W"
++curl -fsSL -o sdl.tgz "https://github.com/libsdl-org/SDL/releases/download/release-$SDLV/SDL2-$SDLV.tar.gz"
++tar xzf sdl.tgz
++cmake -S "SDL2-$SDLV" -B sdlb -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
++  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
++  -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF -DCMAKE_INSTALL_PREFIX="$W/sdl"
++cmake --build sdlb -j4
++cmake --install sdlb
++
++SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
++APP="$W/Payload/KonKonKitsune.app"; mkdir -p "$APP"
++xcrun --sdk iphoneos clang -O2 -arch arm64 -miphoneos-version-min=12.0 -isysroot "$SDK" -ObjC \
++  -I"$W/sdl/include/SDL2" -I"$ROOT" -o "$APP/KonKonKitsune" "$ROOT/main_sdl.c" "$ROOT/kitsune_core.c" \
++  "$W/sdl/lib/libSDL2.a" \
++  -framework AudioToolbox -framework AVFoundation -framework CoreAudio -framework CoreBluetooth -framework CoreFoundation \
++  -framework CoreGraphics -framework CoreMotion -framework Foundation -framework GameController -framework ImageIO \
++  -framework Metal -framework MobileCoreServices -framework OpenGLES -framework QuartzCore -framework UIKit \
++  -weak_framework CoreHaptics -lm
++sed "s|@VERSION@|$VERSION|; s|@BUILD@|$BUILD|" "$ROOT/ios/Info.plist" > "$APP/Info.plist"
++printf 'APPL????' > "$APP/PkgInfo"
++
++# icones
++for s in 120:AppIcon60x60@2x 180:AppIcon60x60@3x 152:AppIcon76x76@2x 76:AppIcon76x76 167:AppIcon83.5x83.5@2x; do
++  sips -z "${s%%:*}" "${s%%:*}" "$ROOT/sce_sys/icon0.png" --out "$APP/${s##*:}.png" >/dev/null
++done
++# tela de abertura (sem ela o iOS roda o app em modo reduzido)
++xcrun ibtool --errors --warnings --notices --output-format human-readable-text \
++  --compile "$APP/LaunchScreen.storyboardc" "$ROOT/ios/LaunchScreen.storyboard" \
++  --minimum-deployment-target 12.0 --platform iphoneos --target-device iphone --target-device ipad \
++  || echo "(aviso: ibtool falhou; o app abre, mas pode ficar com borda)"
++
++( cd "$W" && zip -qr "$ROOT/dist/Kon-Kon-Kitsune-ios.ipa" Payload )
++echo "pronto: dist/Kon-Kon-Kitsune-ios.ipa"
+diff --git a/macos/Info.plist b/macos/Info.plist
+new file mode 100644
+index 0000000..4937b28
+--- /dev/null
++++ b/macos/Info.plist
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++  <key>CFBundleDevelopmentRegion</key><string>en</string>
++  <key>CFBundleExecutable</key><string>KonKonKitsune</string>
++  <key>CFBundleIconFile</key><string>AppIcon</string>
++  <key>CFBundleIdentifier</key><string>com.mrkitsune9.konkonkitsune</string>
++  <key>CFBundleName</key><string>Kon-Kon Kitsune</string>
++  <key>CFBundlePackageType</key><string>APPL</string>
++  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
++  <key>CFBundleVersion</key><string>@BUILD@</string>
++  <key>LSMinimumSystemVersion</key><string>10.13</string>
++  <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
++  <key>NSHighResolutionCapable</key><true/>
++</dict>
++</plist>
+diff --git a/macos/build_macos.sh b/macos/build_macos.sh
+new file mode 100755
+index 0000000..81d9aae
+--- /dev/null
++++ b/macos/build_macos.sh
+@@ -0,0 +1,33 @@
++#!/usr/bin/env bash
++# Gera dist/Kon-Kon-Kitsune-macos.zip (KonKonKitsune.app universal: Apple Silicon + Intel). Rode em um Mac.
++set -euo pipefail
++ROOT="$(cd "$(dirname "$0")/.." && pwd)"
++W="$ROOT/build-mac"; VERSION="${VERSION:-1.1}"; BUILD="${BUILD:-1}"
++SDLV=2.30.9
++rm -rf "$W"; mkdir -p "$W" "$ROOT/dist"; cd "$W"
++curl -fsSL -o sdl.tgz "https://github.com/libsdl-org/SDL/releases/download/release-$SDLV/SDL2-$SDLV.tar.gz"
++tar xzf sdl.tgz
++cmake -S "SDL2-$SDLV" -B sdlb -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
++  -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF -DCMAKE_INSTALL_PREFIX="$W/sdl"
++cmake --build sdlb -j4
++cmake --install sdlb
++
++APP="$W/KonKonKitsune.app"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
++clang -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=10.13 -I"$W/sdl/include/SDL2" -D_THREAD_SAFE \
++  -o "$APP/Contents/MacOS/KonKonKitsune" "$ROOT/main_sdl.c" "$ROOT/kitsune_core.c" -I"$ROOT" \
++  $("$W/sdl/bin/sdl2-config" --static-libs) -lm
++sed "s|@VERSION@|$VERSION|; s|@BUILD@|$BUILD|" "$ROOT/macos/Info.plist" > "$APP/Contents/Info.plist"
++
++# icone (.icns) a partir do icone do PS4
++IS="$W/AppIcon.iconset"; mkdir -p "$IS"
++for s in 16 32 64 128 256 512; do
++  sips -z $s $s "$ROOT/sce_sys/icon0.png" --out "$IS/icon_${s}x${s}.png" >/dev/null
++done
++cp "$IS/icon_32x32.png" "$IS/icon_16x16@2x.png"; cp "$IS/icon_64x64.png" "$IS/icon_32x32@2x.png"
++cp "$IS/icon_256x256.png" "$IS/icon_128x128@2x.png"; cp "$IS/icon_512x512.png" "$IS/icon_256x256@2x.png"
++rm "$IS/icon_64x64.png"
++iconutil -c icns "$IS" -o "$APP/Contents/Resources/AppIcon.icns" || echo "(sem icone)"
++codesign --force --deep -s - "$APP" || true      # assinatura "ad hoc": sem conta Apple, o Mac avisa mas deixa abrir
++cp "$ROOT/README.md" "$W/"
++ditto -c -k --keepParent "$APP" "$ROOT/dist/Kon-Kon-Kitsune-macos.zip"
++echo "pronto: dist/Kon-Kon-Kitsune-macos.zip"
+diff --git a/main_sdl.c b/main_sdl.c
+index a4f1511..0e77475 100644
+--- a/main_sdl.c
++++ b/main_sdl.c
+@@ -308,9 +308,10 @@ int main(int argc, char **argv)
+     }
+ 
+     Uint32 wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
+-#ifdef __ANDROID__
+-    wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN;
++#if defined(__ANDROID__) || defined(__IPHONEOS__)
++    wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI;
+ #endif
++    if (getenv("KF_FULLSCREEN")) wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN_DESKTOP;   /* consoles portateis (PortMaster) */
+     SDL_Window *win = SDL_CreateWindow("Kon-Kon Kitsune", SDL_WINDOWPOS_CENTERED,
+                                        SDL_WINDOWPOS_CENTERED, 1280, 720, wflags);
+     if (!win) { fprintf(stderr, "janela: %s\n", SDL_GetError()); return 1; }
+@@ -326,7 +327,7 @@ int main(int argc, char **argv)
+     if (!tex) { fprintf(stderr, "textura: %s\n", SDL_GetError()); return 1; }
+ 
+     kf_init();
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IPHONEOS__)
+     cur_kind = KF_INPUT_TOUCH;               /* celular: começa com os botões de toque na tela */
+     kf_set_input_kind(KF_INPUT_TOUCH);
+ #endif
+@@ -419,8 +420,15 @@ int main(int argc, char **argv)
+                     if (!kf_in_game()) kf_toggle_credits();
+                     break;
+                 case SDL_CONTROLLER_BUTTON_B: do_back(); break;                /* Círculo */
+-                case SDL_CONTROLLER_BUTTON_START: kf_toggle_game(); break;    /* Options */
+-                case SDL_CONTROLLER_BUTTON_BACK: kf_next_language(); break;   /* Share / Select / Back */
++                case SDL_CONTROLLER_BUTTON_START:                              /* Options */
++                    if (SDL_GameControllerGetButton(SDL_GameControllerFromInstanceID(e.cbutton.which), SDL_CONTROLLER_BUTTON_BACK)) g_running = 0;   /* Select + Start sai (consoles portateis) */
++                    else kf_toggle_game();
++                    break;
++                case SDL_CONTROLLER_BUTTON_BACK:                               /* Share / Select / Back */
++                    if (SDL_GameControllerGetButton(SDL_GameControllerFromInstanceID(e.cbutton.which), SDL_CONTROLLER_BUTTON_START)) g_running = 0;
++                    else kf_next_language();
++                    break;
++                case SDL_CONTROLLER_BUTTON_GUIDE: g_running = 0; break;
+                 default: break;
+                 }
+                 break;
+diff --git a/main_wii.c b/main_wii.c
+new file mode 100644
+index 0000000..695013a
+--- /dev/null
++++ b/main_wii.c
+@@ -0,0 +1,342 @@
++/* Kon-Kon Kitsune para Nintendo Wii (devkitPPC + libogc), via Homebrew Channel.
++ *
++ * Vídeo: o quadro de 240x135 é convertido para YCbCr e escalado no framebuffer externo (XFB).
++ * Áudio: o ASND toca o mesmo sintetizador dos outros sistemas (48 kHz, estéreo), com dois buffers.
++ * Controles: Wiimote de lado (padrão), Wiimote + Nunchuk, Classic Controller ou controle de GameCube.
++ * Progresso salvo no cartão SD em /apps/KonKonKitsune/save.txt.
++ *
++ * Por Mr.Kitsune9. Licença MIT.
++ */
++#include <gccore.h>
++#include <ogc/conf.h>
++#include <ogc/lwp_watchdog.h>
++#include <wiiuse/wpad.h>
++#include <asndlib.h>
++#include <fat.h>
++#include <sys/stat.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include "kitsune_core.h"
++
++#define AFRAMES 1536        /* 32 ms por buffer */
++
++static void *g_xfb[2];
++static int g_fb_idx;
++static GXRModeObj *g_rmode;
++static volatile int g_quit;
++static int g_out_w, g_out_h, g_out_y0;
++static int g_xmap[640];
++static int g_ymap[576];
++static u32 g_row[320] __attribute__((aligned(32)));
++
++static s16 g_abuf[2][AFRAMES * 2] __attribute__((aligned(32)));
++static int g_anext = 1;
++
++static void on_reset(u32 irq, void *ctx) { (void)irq; (void)ctx; g_quit = 1; }
++static void on_power(void) { g_quit = 1; }
++
++/* ------------------------------------------------------------------ */
++/* progresso salvo                                                      */
++/* ------------------------------------------------------------------ */
++#define SAVE_DIR "/apps/KonKonKitsune"
++#define SAVE_PATH SAVE_DIR "/save.txt"
++static int g_fat_ok;
++static int g_saved[12];
++
++static void save_load(void)
++{
++    if (!g_fat_ok) return;
++    FILE *f = fopen(SAVE_PATH, "r");
++    if (!f) return;
++    int v[12] = { 0 };
++    int n = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]);
++    fclose(f);
++    if (n < 3) return;
++    kf_set_bests(v);
++    if (n >= 4 && v[3] >= 0 && v[3] <= KF_LANG_KON) kf_set_language(v[3]);
++    if (n >= 8) kf_set_extra(v + 4);
++    memcpy(g_saved, v, sizeof g_saved);
++}
++
++static void save_if_changed(void)
++{
++    if (!g_fat_ok) return;
++    int v[12];
++    kf_get_bests(v);
++    v[3] = kf_get_language();
++    kf_get_extra(v + 4);
++    if (!memcmp(v, g_saved, sizeof v)) return;
++    mkdir(SAVE_DIR, 0777);
++    FILE *f = fopen(SAVE_PATH, "w");
++    if (!f) return;
++    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
++    fclose(f);
++    memcpy(g_saved, v, sizeof g_saved);
++}
++
++/* ------------------------------------------------------------------ */
++/* vídeo                                                                */
++/* ------------------------------------------------------------------ */
++static void video_init(void)
++{
++    VIDEO_Init();
++    g_rmode = VIDEO_GetPreferredMode(NULL);
++    g_xfb[0] = SYS_AllocateFramebuffer(g_rmode);
++    g_xfb[1] = SYS_AllocateFramebuffer(g_rmode);
++    VIDEO_Configure(g_rmode);
++    const size_t words = (size_t)g_rmode->fbWidth * g_rmode->xfbHeight / 2;
++    for (int i = 0; i < 2; i++) {
++        u32 *p = (u32 *)g_xfb[i];
++        for (size_t k = 0; k < words; k++) p[k] = 0x10801080;            /* preto em YCbCr */
++        DCFlushRange(g_xfb[i], words * 4);
++    }
++    VIDEO_SetNextFramebuffer(g_xfb[0]);
++    VIDEO_SetBlack(FALSE);
++    VIDEO_Flush();
++    VIDEO_WaitVSync();
++    if (g_rmode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
++
++    /* tela larga (16:9): a imagem 16:9 enche o quadro inteiro, que a TV estica; em 4:3 ficam faixas pretas */
++    CONF_Init();
++    const int wide = (CONF_GetAspectRatio() == CONF_ASPECT_16_9);
++    g_out_w = g_rmode->fbWidth;
++    if (g_out_w > 640) g_out_w = 640;
++    g_out_h = wide ? (int)g_rmode->xfbHeight : g_out_w * 9 / 16;
++    if (g_out_h > (int)g_rmode->xfbHeight) g_out_h = g_rmode->xfbHeight;
++    if (g_out_h > 576) g_out_h = 576;
++    g_out_y0 = ((int)g_rmode->xfbHeight - g_out_h) / 2;
++    for (int x = 0; x < g_out_w; x++) g_xmap[x] = x * KF_W / g_out_w;
++    for (int y = 0; y < g_out_h; y++) g_ymap[y] = y * KF_H / g_out_h;
++}
++
++static inline void rgb2yuv(u32 c, int *y, int *u, int *v)
++{
++    const int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
++    *y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
++    *u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
++    *v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
++}
++
++static void video_present(const uint32_t *src)
++{
++    g_fb_idx ^= 1;
++    u32 *dst = (u32 *)g_xfb[g_fb_idx];
++    const int stride = g_rmode->fbWidth / 2;          /* palavras de 2 pixels por linha */
++    int last_sy = -1;
++    for (int y = 0; y < g_out_h; y++) {
++        const int sy = g_ymap[y];
++        u32 *line = dst + (size_t)(g_out_y0 + y) * stride;
++        if (sy == last_sy) { memcpy(line, line - stride, (size_t)(g_out_w / 2) * 4); continue; }
++        last_sy = sy;
++        const uint32_t *row = src + sy * KF_W;
++        for (int x = 0; x < g_out_w; x += 2) {
++            int y0, u0, v0, y1, u1, v1;
++            rgb2yuv(row[g_xmap[x]], &y0, &u0, &v0);
++            rgb2yuv(row[g_xmap[x + 1]], &y1, &u1, &v1);
++            line[x / 2] = ((u32)y0 << 24) | ((u32)((u0 + u1) >> 1) << 16) | ((u32)y1 << 8) | (u32)((v0 + v1) >> 1);
++        }
++    }
++    DCFlushRange(dst, (size_t)stride * g_rmode->xfbHeight * 4);
++    VIDEO_SetNextFramebuffer(g_xfb[g_fb_idx]);
++    VIDEO_Flush();
++    VIDEO_WaitVSync();
++}
++
++/* ------------------------------------------------------------------ */
++/* áudio                                                                */
++/* ------------------------------------------------------------------ */
++static void audio_init(void)
++{
++    ASND_Init();
++    ASND_Pause(0);
++    kf_audio(g_abuf[0], AFRAMES);
++    DCFlushRange(g_abuf[0], sizeof g_abuf[0]);
++    ASND_SetVoice(0, VOICE_STEREO_16BIT, KF_AUDIO_RATE, 0, g_abuf[0], sizeof g_abuf[0], 255, 255, NULL);
++}
++
++static void audio_pump(void)
++{
++    if (ASND_StatusVoice(0) != SND_WAITING) return;
++    kf_audio(g_abuf[g_anext], AFRAMES);
++    DCFlushRange(g_abuf[g_anext], sizeof g_abuf[g_anext]);
++    if (ASND_AddVoice(0, g_abuf[g_anext], sizeof g_abuf[g_anext]) == SND_OK) g_anext ^= 1;
++}
++
++/* ------------------------------------------------------------------ */
++/* controles: tudo vira o mesmo conjunto de botões                      */
++/* ------------------------------------------------------------------ */
++enum {
++    B_UP = 1 << 0, B_DOWN = 1 << 1, B_LEFT = 1 << 2, B_RIGHT = 1 << 3,
++    B_ACT = 1 << 4, B_BACK = 1 << 5, B_PAUSE = 1 << 6, B_CRED = 1 << 7,
++    B_LANG = 1 << 8, B_GAME = 1 << 9, B_L = 1 << 10, B_R = 1 << 11, B_QUIT = 1 << 12,
++    B_SIDE_L = 1 << 13, B_SIDE_R = 1 << 14      /* Wiimote de lado: esquerda/direita fisicas trocam de estilo */
++};
++
++static unsigned read_buttons(float *ix, float *iy)
++{
++    unsigned b = 0;
++    PAD_ScanPads();
++    WPAD_ScanPads();
++
++    const u16 ph = PAD_ButtonsHeld(0);
++    if (ph) {
++        if (ph & PAD_BUTTON_UP) b |= B_UP;
++        if (ph & PAD_BUTTON_DOWN) b |= B_DOWN;
++        if (ph & PAD_BUTTON_LEFT) b |= B_LEFT;
++        if (ph & PAD_BUTTON_RIGHT) b |= B_RIGHT;
++        if (ph & PAD_BUTTON_A) b |= B_ACT;
++        if (ph & PAD_BUTTON_B) b |= B_BACK;
++        if (ph & PAD_BUTTON_X) b |= B_PAUSE;
++        if (ph & PAD_BUTTON_Y) b |= B_CRED;
++        if (ph & PAD_TRIGGER_Z) b |= B_LANG;
++        if (ph & PAD_BUTTON_START) b |= B_GAME;
++        if (ph & PAD_TRIGGER_L) b |= B_L;
++        if (ph & PAD_TRIGGER_R) b |= B_R;
++    }
++    const float sx = PAD_StickX(0) / 72.f, sy = PAD_StickY(0) / 72.f;
++    if (sx > 0.3f || sx < -0.3f) *ix += sx;
++    if (sy > 0.3f || sy < -0.3f) *iy -= sy;
++
++    const u32 wh = WPAD_ButtonsHeld(0);
++    WPADData *wd = WPAD_Data(0);
++    const u32 ext = wd ? wd->exp.type : 0;
++    if (ext == WPAD_EXP_CLASSIC) {
++        if (wh & WPAD_CLASSIC_BUTTON_UP) b |= B_UP;
++        if (wh & WPAD_CLASSIC_BUTTON_DOWN) b |= B_DOWN;
++        if (wh & WPAD_CLASSIC_BUTTON_LEFT) b |= B_LEFT;
++        if (wh & WPAD_CLASSIC_BUTTON_RIGHT) b |= B_RIGHT;
++        if (wh & WPAD_CLASSIC_BUTTON_A) b |= B_ACT;
++        if (wh & WPAD_CLASSIC_BUTTON_B) b |= B_BACK;
++        if (wh & WPAD_CLASSIC_BUTTON_X) b |= B_PAUSE;
++        if (wh & WPAD_CLASSIC_BUTTON_Y) b |= B_CRED;
++        if (wh & WPAD_CLASSIC_BUTTON_MINUS) b |= B_LANG;
++        if (wh & WPAD_CLASSIC_BUTTON_PLUS) b |= B_GAME;
++        if (wh & (WPAD_CLASSIC_BUTTON_FULL_L | WPAD_CLASSIC_BUTTON_ZL)) b |= B_L;
++        if (wh & (WPAD_CLASSIC_BUTTON_FULL_R | WPAD_CLASSIC_BUTTON_ZR)) b |= B_R;
++        if (wh & WPAD_CLASSIC_BUTTON_HOME) b |= B_QUIT;
++        if (wd->exp.classic.ljs.mag > 0.3f) {
++            const float a = wd->exp.classic.ljs.ang * 3.14159265f / 180.f;
++            *ix += wd->exp.classic.ljs.mag * sinf(a);
++            *iy -= wd->exp.classic.ljs.mag * cosf(a);
++        }
++    } else if (ext == WPAD_EXP_NUNCHUK) {
++        /* Wiimote em pé + Nunchuk: analógico move, A age */
++        if (wh & WPAD_BUTTON_UP) b |= B_UP;
++        if (wh & WPAD_BUTTON_DOWN) b |= B_DOWN;
++        if (wh & WPAD_BUTTON_LEFT) b |= B_LEFT;
++        if (wh & WPAD_BUTTON_RIGHT) b |= B_RIGHT;
++        if (wh & WPAD_BUTTON_A) b |= B_ACT;
++        if (wh & WPAD_BUTTON_B) b |= B_BACK;
++        if (wh & WPAD_BUTTON_1) b |= B_PAUSE;
++        if (wh & WPAD_BUTTON_2) b |= B_CRED;
++        if (wh & WPAD_BUTTON_MINUS) b |= B_LANG;
++        if (wh & WPAD_BUTTON_PLUS) b |= B_GAME;
++        if (wh & WPAD_NUNCHUK_BUTTON_Z) b |= B_L;
++        if (wh & WPAD_NUNCHUK_BUTTON_C) b |= B_R;
++        if (wh & WPAD_BUTTON_HOME) b |= B_QUIT;
++        if (wd->exp.nunchuk.js.mag > 0.3f) {
++            const float a = wd->exp.nunchuk.js.ang * 3.14159265f / 180.f;
++            *ix += wd->exp.nunchuk.js.mag * sinf(a);
++            *iy -= wd->exp.nunchuk.js.mag * cosf(a);
++        }
++    } else if (wh) {
++        /* Wiimote de lado (cruzeta à esquerda): "cima" da cruzeta aponta para a esquerda da tela */
++        if (wh & WPAD_BUTTON_UP) b |= B_LEFT | B_SIDE_L;
++        if (wh & WPAD_BUTTON_DOWN) b |= B_RIGHT | B_SIDE_R;
++        if (wh & WPAD_BUTTON_LEFT) b |= B_DOWN;
++        if (wh & WPAD_BUTTON_RIGHT) b |= B_UP;
++        if (wh & WPAD_BUTTON_2) b |= B_ACT;
++        if (wh & WPAD_BUTTON_1) b |= B_PAUSE;
++        if (wh & WPAD_BUTTON_A) b |= B_BACK;
++        if (wh & WPAD_BUTTON_B) b |= B_CRED;
++        if (wh & WPAD_BUTTON_MINUS) b |= B_LANG;
++        if (wh & WPAD_BUTTON_PLUS) b |= B_GAME;
++        if (wh & WPAD_BUTTON_HOME) b |= B_QUIT;
++    }
++    return b;
++}
++
++static int system_language(void)
++{
++    switch (CONF_GetLanguage()) {
++    case CONF_LANG_FRENCH: return KF_LANG_FR;
++    case CONF_LANG_SPANISH: return KF_LANG_ES;
++    default: return KF_LANG_EN;
++    }
++}
++
++int main(void)
++{
++    video_init();
++    PAD_Init();
++    WPAD_Init();
++    SYS_SetResetCallback(on_reset);
++    SYS_SetPowerCallback(on_power);
++    g_fat_ok = fatInitDefault();
++
++    kf_init();
++    kf_set_input_kind(KF_INPUT_NINTENDO);
++    kf_set_language(system_language());
++    save_load();
++    {   time_t tt = time(NULL); struct tm *lt = localtime(&tt); kf_set_hour(lt ? lt->tm_hour : -1); }
++    audio_init();
++
++    static uint32_t fb[KF_W * KF_H];
++    unsigned last = 0;
++    u64 prev = gettime();
++    int save_tick = 0, xmb_latch = 0;
++
++    while (!g_quit) {
++        float ix = 0.f, iy = 0.f;
++        const unsigned b = read_buttons(&ix, &iy);
++        const unsigned pressed = b & ~last;
++        last = b;
++        if (b & B_QUIT) break;
++
++        const unsigned XMB = B_L | B_R | B_CRED;
++        if ((b & XMB) == XMB) { if (!xmb_latch) { xmb_latch = 1; kf_toggle_xmb(); } }
++        else if (!(b & XMB)) xmb_latch = 0;
++        const unsigned p = xmb_latch ? (pressed & ~XMB) : pressed;
++
++        if (p & B_UP) kf_secret(0);
++        if (p & B_DOWN) kf_secret(1);
++        if (p & B_LEFT) kf_secret(2);
++        if (p & B_RIGHT) kf_secret(3);
++        if (p & B_GAME) kf_toggle_game();
++        if (p & B_ACT) { if (kf_in_game()) kf_game_action(); else kf_next_style(); }
++        if (p & B_R) { if (!kf_difficulty_step(1)) kf_next_style(); }
++        if (p & B_L) { if (!kf_difficulty_step(-1)) kf_prev_style(); }
++        if (p & B_PAUSE) kf_toggle_pause();
++        if (p & B_LANG) kf_next_language();
++        if ((p & B_CRED) && !kf_in_game()) kf_toggle_credits();
++        if (p & B_BACK) { if (kf_in_game()) kf_toggle_game(); }
++        if (!kf_in_game()) {
++            if (p & B_RIGHT) kf_next_style();
++            if (p & B_LEFT) kf_prev_style();
++        }
++        if (b & B_LEFT) ix -= 1.f;
++        if (b & B_RIGHT) ix += 1.f;
++        if (b & B_UP) iy -= 1.f;
++        if (b & B_DOWN) iy += 1.f;
++        kf_set_input(ix > 1.f ? 1.f : (ix < -1.f ? -1.f : ix), iy > 1.f ? 1.f : (iy < -1.f ? -1.f : iy));
++
++        const u64 now = gettime();
++        float dt = (float)ticks_to_microsecs(now - prev) / 1000000.f;
++        prev = now;
++        if (dt > 0.25f) dt = 0.25f;
++        kf_update(dt);
++        kf_render(fb);
++        audio_pump();
++        video_present(fb);
++        audio_pump();
++        if ((++save_tick & 255) == 0) save_if_changed();
++    }
++
++    save_if_changed();
++    ASND_End();
++    exit(0);                  /* volta para o Homebrew Channel */
++    return 0;
++}
+diff --git a/main_win32.c b/main_win32.c
+new file mode 100644
+index 0000000..20bc99d
+--- /dev/null
++++ b/main_win32.c
+@@ -0,0 +1,368 @@
++/* Kon-Kon Kitsune - versão "Windows clássico" (XP, Vista, 7, 8, 10, 11)
++ *
++ * Front-end Win32 puro, sem SDL: janela + GDI para o vídeo, waveOut para o áudio e winmm para o controle.
++ * Só usa APIs que já existiam no Windows XP, por isso roda desde o XP SP2 (32 bits) até o Windows 11.
++ * Por Mr.Kitsune9. Licença MIT.
++ */
++#ifndef _WIN32_WINNT
++#define _WIN32_WINNT 0x0501
++#endif
++#ifndef WINVER
++#define WINVER 0x0501
++#endif
++#include <windows.h>
++#include <mmsystem.h>
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++#include "kitsune_core.h"
++
++#define NBUF 6
++#define BUF_FRAMES 1024
++
++static HWND g_hwnd;
++static HDC g_memdc;
++static HBITMAP g_dib;
++static uint32_t *g_pix;
++static int g_quit;
++static int g_kind = KF_INPUT_KEYS;
++static CRITICAL_SECTION g_lock;
++static WINDOWPLACEMENT g_wp;
++static int g_full;
++
++/* ------------------------------------------------------------------ */
++/* áudio (waveOut, thread própria)                                     */
++/* ------------------------------------------------------------------ */
++static HWAVEOUT g_wo;
++static WAVEHDR g_hdr[NBUF];
++static int16_t g_abuf[NBUF][BUF_FRAMES * 2];
++static HANDLE g_aev, g_athread;
++static volatile int g_aquit;
++
++static DWORD WINAPI audio_thread(LPVOID p)
++{
++    (void)p;
++    while (!g_aquit) {
++        WaitForSingleObject(g_aev, 40);
++        for (int i = 0; i < NBUF; i++) {
++            if (!(g_hdr[i].dwFlags & WHDR_DONE)) continue;
++            EnterCriticalSection(&g_lock);
++            kf_audio(g_abuf[i], BUF_FRAMES);
++            LeaveCriticalSection(&g_lock);
++            waveOutWrite(g_wo, &g_hdr[i], sizeof g_hdr[i]);
++        }
++    }
++    return 0;
++}
++
++static void audio_start(void)
++{
++    WAVEFORMATEX wf;
++    memset(&wf, 0, sizeof wf);
++    wf.wFormatTag = WAVE_FORMAT_PCM;
++    wf.nChannels = 2;
++    wf.nSamplesPerSec = KF_AUDIO_RATE;
++    wf.wBitsPerSample = 16;
++    wf.nBlockAlign = 4;
++    wf.nAvgBytesPerSec = wf.nSamplesPerSec * 4;
++    g_aev = CreateEvent(NULL, FALSE, FALSE, NULL);
++    if (waveOutOpen(&g_wo, WAVE_MAPPER, &wf, (DWORD_PTR)g_aev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) { g_wo = NULL; return; }
++    for (int i = 0; i < NBUF; i++) {
++        memset(&g_hdr[i], 0, sizeof g_hdr[i]);
++        g_hdr[i].lpData = (LPSTR)g_abuf[i];
++        g_hdr[i].dwBufferLength = sizeof g_abuf[i];
++        waveOutPrepareHeader(g_wo, &g_hdr[i], sizeof g_hdr[i]);
++        g_hdr[i].dwFlags |= WHDR_DONE;           /* a thread preenche e manda tocar */
++    }
++    g_athread = CreateThread(NULL, 0, audio_thread, NULL, 0, NULL);
++    SetEvent(g_aev);
++}
++
++static void audio_stop(void)
++{
++    g_aquit = 1;
++    if (g_athread) { SetEvent(g_aev); WaitForSingleObject(g_athread, 1000); CloseHandle(g_athread); }
++    if (g_wo) { waveOutReset(g_wo); for (int i = 0; i < NBUF; i++) waveOutUnprepareHeader(g_wo, &g_hdr[i], sizeof g_hdr[i]); waveOutClose(g_wo); }
++}
++
++/* ------------------------------------------------------------------ */
++/* progresso salvo: %APPDATA%\KonKonKitsune\best.txt (mesmo formato do SDL)   */
++/* ------------------------------------------------------------------ */
++static char g_savepath[MAX_PATH];
++static int g_saved[12];
++
++static void save_init(void)
++{
++    const char *ad = getenv("APPDATA");
++    if (!ad || !*ad) { snprintf(g_savepath, sizeof g_savepath, "best.txt"); return; }
++    char dir[MAX_PATH];
++    snprintf(dir, sizeof dir, "%s\\KonKonKitsune", ad);
++    CreateDirectoryA(dir, NULL);
++    snprintf(g_savepath, sizeof g_savepath, "%s\\best.txt", dir);
++}
++
++static void save_load(void)
++{
++    FILE *f = fopen(g_savepath, "r");
++    if (!f) return;
++    int v[12] = { 0 };
++    int n = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]);
++    fclose(f);
++    if (n < 3) return;
++    kf_set_bests(v);
++    if (n >= 4 && v[3] >= 0 && v[3] <= KF_LANG_KON) kf_set_language(v[3]);
++    if (n >= 8) kf_set_extra(v + 4);
++    memcpy(g_saved, v, sizeof g_saved);
++}
++
++static void save_if_changed(void)
++{
++    int v[12];
++    kf_get_bests(v);
++    v[3] = kf_get_language();
++    kf_get_extra(v + 4);
++    if (!memcmp(v, g_saved, sizeof v)) return;
++    FILE *f = fopen(g_savepath, "w");
++    if (!f) return;
++    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
++    fclose(f);
++    memcpy(g_saved, v, sizeof g_saved);
++}
++
++/* ------------------------------------------------------------------ */
++/* janela e vídeo                                                       */
++/* ------------------------------------------------------------------ */
++static void toggle_fullscreen(void)
++{
++    DWORD st = GetWindowLong(g_hwnd, GWL_STYLE);
++    if (!g_full) {
++        GetWindowPlacement(g_hwnd, &g_wp);
++        SetWindowLong(g_hwnd, GWL_STYLE, st & ~WS_OVERLAPPEDWINDOW);
++        SetWindowPos(g_hwnd, HWND_TOP, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_FRAMECHANGED | SWP_SHOWWINDOW);
++        g_full = 1;
++    } else {
++        SetWindowLong(g_hwnd, GWL_STYLE, st | WS_OVERLAPPEDWINDOW);
++        SetWindowPlacement(g_hwnd, &g_wp);
++        SetWindowPos(g_hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
++        g_full = 0;
++    }
++}
++
++static void present(HDC dc)
++{
++    RECT rc;
++    GetClientRect(g_hwnd, &rc);
++    int cw = rc.right, ch = rc.bottom;
++    if (cw <= 0 || ch <= 0) return;
++    int w = cw, h = cw * KF_H / KF_W;                    /* mantém 16:9 e centraliza */
++    if (h > ch) { h = ch; w = ch * KF_W / KF_H; }
++    int x = (cw - w) / 2, y = (ch - h) / 2;
++    if (x > 0) { RECT l = { 0, 0, x, ch }, r = { x + w, 0, cw, ch }; FillRect(dc, &l, (HBRUSH)GetStockObject(BLACK_BRUSH)); FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH)); }
++    if (y > 0) { RECT t = { 0, 0, cw, y }, b = { 0, y + h, cw, ch }; FillRect(dc, &t, (HBRUSH)GetStockObject(BLACK_BRUSH)); FillRect(dc, &b, (HBRUSH)GetStockObject(BLACK_BRUSH)); }
++    SetStretchBltMode(dc, COLORONCOLOR);                 /* pixel art: sem suavizar */
++    StretchBlt(dc, x, y, w, h, g_memdc, 0, 0, KF_W, KF_H, SRCCOPY);
++}
++
++static void key_down(WPARAM vk, LPARAM lp)
++{
++    const int rep = (lp >> 30) & 1;
++    if (vk == VK_UP || vk == 'W') { if (!rep) kf_secret(0); }
++    else if (vk == VK_DOWN || vk == 'S') { if (!rep) kf_secret(1); }
++    if (vk == VK_F11 || (vk == VK_RETURN && (GetKeyState(VK_MENU) & 0x8000))) { if (!rep) toggle_fullscreen(); return; }
++    if (rep) return;
++    g_kind = KF_INPUT_KEYS;
++    kf_set_input_kind(g_kind);
++    switch (vk) {
++    case 'Z': case VK_SPACE: if (kf_in_game()) kf_game_action(); else kf_next_style(); break;
++    case VK_RETURN: case 'G': kf_toggle_game(); break;
++    case VK_RIGHT: case 'D': kf_secret(3); if (!kf_in_game()) kf_next_style(); break;
++    case VK_LEFT: case 'A': kf_secret(2); if (!kf_in_game()) kf_prev_style(); break;
++    case 'E': if (!kf_difficulty_step(1)) kf_next_style(); break;
++    case 'Q': if (!kf_difficulty_step(-1)) kf_prev_style(); break;
++    case 'C': kf_toggle_pause(); break;
++    case 'V': if (!kf_in_game()) kf_toggle_credits(); break;
++    case 'L': kf_next_language(); break;
++    case 'X': kf_toggle_xmb(); break;
++    case 'T': kf_toggle_storm(); break;
++    case VK_ESCAPE: if (kf_in_game()) kf_toggle_game(); else g_quit = 1; break;
++    default: break;
++    }
++}
++
++static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
++{
++    switch (m) {
++    case WM_CLOSE: g_quit = 1; return 0;
++    case WM_DESTROY: PostQuitMessage(0); return 0;
++    case WM_ERASEBKGND: return 1;
++    case WM_PAINT: {
++        PAINTSTRUCT ps;
++        HDC dc = BeginPaint(h, &ps);
++        present(dc);
++        EndPaint(h, &ps);
++        return 0;
++    }
++    case WM_KEYDOWN: key_down(w, l); return 0;
++    case WM_SYSKEYDOWN: if (w == VK_RETURN || w == VK_F10) { key_down(w, l); return 0; } break;
++    case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_KEYMENU) return 0; break;   /* Alt sozinho não abre o menu */
++    case WM_KILLFOCUS: if (!kf_is_paused() && kf_in_game()) kf_toggle_pause(); break;
++    default: break;
++    }
++    return DefWindowProc(h, m, w, l);
++}
++
++static int key_held(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
++
++/* controle genérico/Xbox via winmm (existe desde o Win95) */
++static void poll_pad(float *ix, float *iy)
++{
++    static DWORD last = 0;
++    static int have = 0;
++    JOYINFOEX ji;
++    memset(&ji, 0, sizeof ji);
++    ji.dwSize = sizeof ji;
++    ji.dwFlags = JOY_RETURNALL | JOY_RETURNPOVCTS;
++    if (joyGetPosEx(JOYSTICKID1, &ji) != JOYERR_NOERROR) { have = 0; return; }
++    DWORD b = ji.dwButtons, pressed = have ? (b & ~last) : 0;
++    have = 1;
++    last = b;
++    if (b) { g_kind = KF_INPUT_XBOX; kf_set_input_kind(g_kind); }
++    float ax = ((float)ji.dwXpos - 32767.5f) / 32767.5f, ay = ((float)ji.dwYpos - 32767.5f) / 32767.5f;
++    if (ax > 0.3f || ax < -0.3f) *ix += ax;
++    if (ay > 0.3f || ay < -0.3f) *iy += ay;
++    int up = 0, down = 0, left = 0, right = 0;
++    if (ji.dwPOV != JOY_POVCENTERED && ji.dwPOV <= 36000) {
++        DWORD a = ji.dwPOV;
++        up = (a >= 31500 || a <= 4500); right = (a >= 4500 && a <= 13500);
++        down = (a >= 13500 && a <= 22500); left = (a >= 22500 && a <= 31500);
++    }
++    static int pup, pdown, pleft, pright;
++    if (up && !pup) kf_secret(0);
++    if (down && !pdown) kf_secret(1);
++    if (left && !pleft) { kf_secret(2); if (!kf_in_game()) kf_prev_style(); }
++    if (right && !pright) { kf_secret(3); if (!kf_in_game()) kf_next_style(); }
++    pup = up; pdown = down; pleft = left; pright = right;
++    if (up) *iy -= 1.f;
++    if (down) *iy += 1.f;
++    if (left) *ix -= 1.f;
++    if (right) *ix += 1.f;
++    /* botões no padrão Xbox: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 Back, 7 Start */
++    if (pressed & 1u) { if (kf_in_game()) kf_game_action(); else kf_next_style(); }
++    if (pressed & 2u) { if (kf_in_game()) kf_toggle_game(); else kf_toggle_pause(); }
++    if (pressed & 4u) { if (!kf_in_game()) kf_toggle_credits(); }
++    if (pressed & 8u) kf_next_language();
++    if (pressed & 16u) { if (!kf_difficulty_step(-1)) kf_prev_style(); }
++    if (pressed & 32u) { if (!kf_difficulty_step(1)) kf_next_style(); }
++    if (pressed & 64u) kf_next_language();
++    if (pressed & 128u) kf_toggle_game();
++}
++
++static int system_language(void)
++{
++    switch (PRIMARYLANGID(GetUserDefaultLangID())) {
++    case LANG_PORTUGUESE: return KF_LANG_PT;
++    case LANG_SPANISH: return KF_LANG_ES;
++    case LANG_FRENCH: return KF_LANG_FR;
++    default: return KF_LANG_EN;
++    }
++}
++
++static double now_s(void)
++{
++    static LARGE_INTEGER f;
++    LARGE_INTEGER c;
++    if (!f.QuadPart) QueryPerformanceFrequency(&f);
++    QueryPerformanceCounter(&c);
++    return (double)c.QuadPart / (double)f.QuadPart;
++}
++
++int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
++{
++    (void)hp; (void)cmd;
++    g_wp.length = sizeof g_wp;
++    InitializeCriticalSection(&g_lock);
++    timeBeginPeriod(1);
++
++    WNDCLASSA wc;
++    memset(&wc, 0, sizeof wc);
++    wc.lpfnWndProc = wndproc;
++    wc.hInstance = hi;
++    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
++    wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1));
++    wc.lpszClassName = "KonKonKitsune";
++    if (!RegisterClassA(&wc)) return 1;
++    RECT r = { 0, 0, 960, 540 };
++    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
++    g_hwnd = CreateWindowA("KonKonKitsune", "Kon-Kon Kitsune", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
++                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, hi, NULL);
++    if (!g_hwnd) return 1;
++
++    BITMAPINFO bi;
++    memset(&bi, 0, sizeof bi);
++    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
++    bi.bmiHeader.biWidth = KF_W;
++    bi.bmiHeader.biHeight = -KF_H;                       /* de cima para baixo */
++    bi.bmiHeader.biPlanes = 1;
++    bi.bmiHeader.biBitCount = 32;
++    bi.bmiHeader.biCompression = BI_RGB;
++    HDC wdc = GetDC(g_hwnd);
++    g_memdc = CreateCompatibleDC(wdc);
++    g_dib = CreateDIBSection(wdc, &bi, DIB_RGB_COLORS, (void **)&g_pix, NULL, 0);
++    ReleaseDC(g_hwnd, wdc);
++    if (!g_dib || !g_pix) return 1;
++    SelectObject(g_memdc, g_dib);
++
++    kf_init();
++    kf_set_input_kind(KF_INPUT_KEYS);
++    kf_set_language(system_language());
++    save_init();
++    save_load();
++    {   time_t tt = time(NULL); struct tm *lt = localtime(&tt); kf_set_hour(lt ? lt->tm_hour : -1); }
++    audio_start();
++    (void)show;
++
++    double prev = now_s();
++    int save_tick = 0;
++    while (!g_quit) {
++        MSG msg;
++        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
++            if (msg.message == WM_QUIT) g_quit = 1;
++            TranslateMessage(&msg);
++            DispatchMessage(&msg);
++        }
++        if (g_quit) break;
++
++        float ix = 0.f, iy = 0.f;
++        if (GetForegroundWindow() == g_hwnd) {
++            if (key_held(VK_LEFT) || key_held('A')) ix -= 1.f;
++            if (key_held(VK_RIGHT) || key_held('D')) ix += 1.f;
++            if (key_held(VK_UP) || key_held('W')) iy -= 1.f;
++            if (key_held(VK_DOWN) || key_held('S')) iy += 1.f;
++            poll_pad(&ix, &iy);
++        }
++        ix = ix > 1.f ? 1.f : (ix < -1.f ? -1.f : ix);
++        iy = iy > 1.f ? 1.f : (iy < -1.f ? -1.f : iy);
++        kf_set_input(ix, iy);
++
++        double now = now_s();
++        float dt = (float)(now - prev);
++        prev = now;
++        if (dt > 0.25f) dt = 0.25f;
++        EnterCriticalSection(&g_lock);
++        kf_update(dt);
++        LeaveCriticalSection(&g_lock);
++        kf_render((uint32_t *)g_pix);
++        HDC dc = GetDC(g_hwnd);
++        present(dc);
++        ReleaseDC(g_hwnd, dc);
++        if ((++save_tick & 127) == 0) save_if_changed();
++
++        double spent = now_s() - now;                    /* trava em ~60 quadros por segundo */
++        if (spent < 0.0165) Sleep((DWORD)((0.0165 - spent) * 1000.0));
++    }
++
++    save_if_changed();
++    audio_stop();
++    timeEndPeriod(1);
++    return 0;
++}
+diff --git a/portmaster/KonKonKitsune.sh b/portmaster/KonKonKitsune.sh
+new file mode 100755
+index 0000000..46b6120
+--- /dev/null
++++ b/portmaster/KonKonKitsune.sh
+@@ -0,0 +1,35 @@
++#!/bin/bash
++# Kon-Kon Kitsune para PortMaster (consoles portateis com Linux: ArkOS, ROCKNIX, muOS, Knulli, AmberELEC...)
++XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
++
++if [ -d "/opt/system/Tools/PortMaster/" ]; then
++  controlfolder="/opt/system/Tools/PortMaster"
++elif [ -d "/opt/tools/PortMaster/" ]; then
++  controlfolder="/opt/tools/PortMaster"
++elif [ -d "$XDG_DATA_HOME/PortMaster/" ]; then
++  controlfolder="$XDG_DATA_HOME/PortMaster"
++else
++  controlfolder="/roms/ports/PortMaster"
++fi
++
++source $controlfolder/control.txt
++[ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
++get_controls
++
++GAMEDIR=/$directory/ports/konkonkitsune
++cd $GAMEDIR
++
++> "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
++
++# o progresso fica dentro da pasta do jogo
++export XDG_DATA_HOME="$GAMEDIR/conf"
++mkdir -p "$XDG_DATA_HOME"
++export KF_FULLSCREEN=1
++export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
++export LD_LIBRARY_PATH="$GAMEDIR/libs:$LD_LIBRARY_PATH"
++
++$GPTOKEYB "kon-kon-kitsune" -c "$GAMEDIR/konkonkitsune.gptk" &
++pm_platform_helper "$GAMEDIR/kon-kon-kitsune"
++./kon-kon-kitsune
++
++pm_finish
+diff --git a/portmaster/konkonkitsune.gptk b/portmaster/konkonkitsune.gptk
+new file mode 100644
+index 0000000..48b3134
+--- /dev/null
++++ b/portmaster/konkonkitsune.gptk
+@@ -0,0 +1,2 @@
++back = esc
++start = enter
+diff --git a/portmaster/port.json b/portmaster/port.json
+new file mode 100644
+index 0000000..a7216d0
+--- /dev/null
++++ b/portmaster/port.json
+@@ -0,0 +1,19 @@
++{
++  "version": 2,
++  "name": "konkonkitsune.zip",
++  "items": ["KonKonKitsune.sh", "konkonkitsune"],
++  "items_opt": [],
++  "attr": {
++    "title": "Kon-Kon Kitsune",
++    "porter": "Mr.Kitsune9",
++    "desc": "Uma kitsune original voando pelo espaco em chiptune, com minigame escondido, 7 estilos e segredos.",
++    "inst": "Copie a pasta para /roms/ports. Select + Start sai do jogo. O progresso fica em konkonkitsune/conf.",
++    "genres": ["arcade"],
++    "image": {},
++    "rtr": true,
++    "exp": false,
++    "arch": ["aarch64"],
++    "runtime": null,
++    "reqs": []
++  }
++}
+diff --git a/wii/icon.png b/wii/icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..544a98425a1addea85833cfa76a7ddb316c310db
+GIT binary patch
+literal 1034
+zcmV+l1oiugP)<h;3K|Lk000e1NJLTq004jh001xu0ssI2R+i=I000BgNkl<ZcwX(A
+zPfrs;7{;eYqOqoJYPi&hfIwSRtb~I}i3bjQFdhjfkDN%u$u!1rGDH)D7qTH7{0PJk
+z&;y4iy%BA=2<2a)g+vLpEiJ}Si`kvBEYt0F3tOIv-CvqOx3ja`=b87Nd1q^L-0~3%
+z9M^D{wvf1vm7!F|USE~~ItalA5MskSKu&=705-s882~h29{)T<01~tTHp>7omH|*&
+zU4Hm7l!rM0xdwt8z{fHai8Tp>BLG?j%F9sGU;VChb)WsNwB~Vm4g?z@ry$c_epkxx
+zN<~6$zbmEgmL9A=e%b~JIt8iLK|a?uRbnN3|MHU58rtw7&ww^SF2uafBq1c0h|`-3
+z_63x?T+MY}z>G-9Er{FnT(2`33AvR{G)h0{G6-w{T?Hx9Q<S&G*%3jMyjjh4HDrU`
+zGaU&{31U*~M80YdumL&=p*TB2h%}Z7A%eJ-$aOd50mbXwqW{=E)AHX5-cpba`$X)9
+z%|QtH`QwXPTq-?-AZ7?5Yqf3Yb#5xDhRR*sn>w$)bVLv{OecR%@)xkyEWi=acp+v=
+z0x_i%a{wD)d^hwo7i|zi*7H63-(DH}6y_~^QRpNLPC*mJcZ87W-3j%?TX$&DbfmD6
+z?|tA{Q!jP&5yZ?!zE^4UyZo!p3C#o?0SvM6p}>GNE9k>$Er@IS?R_)ZmDjHGZFtE-
+z;0SoOzDRW`3=PB*@!0r~B9jp(4C0%~rgpw6jcJ{+nfKBoN96;9{WJskRz!u{OUvr|
+zix3iDHfM2SpIlU{PwR|WBHry-waGL?R^xyp;N{$R^}QzFwtswnE-PL*4(yYa*wW-)
+z$6&|J^46hWnxg;i8`sNpc!>Z?=llI|v}F31tcJz}-88*|%jp1~gon>EbA{p2{qRCN
+zeZxe9S<qa!efSWpy$sj@O<s*wazc2aJu+a9?CJ?-r|?J`{yfM}I7>k-2si?SqnwWD
+z!i#l5>|ypw4Z^IcQiaFLiF^$G3Sa|_K&3QpgCc#paF)Ng5?u{=8Jc@Dr{h6zeoS*7
+z4o6FBKZ1RMTFughCp!I8vZdX+ZJGza5fGdoV`^hHOoq`UmWT)Y0=vbt=W84SHlXX%
+zhgza|>>8iYDq*kql=&<i{l)}A@beOF17GRu15QEiwho>9^Vr!kVXrt?+pwydLb9r6
+zdxgyLP92e&3D|%;Z6^Ex;*uO3SALBF0i1&1dtq?E1~mRi@_z$t0OvF06#zG&)d3q|
+zr68~Y)+CHJfZt7;D*|kQm4d(qSP=lOge~}bDBpto18q0`t(0UPVgLXD07*qoM6N<$
+Ef*EGsUH||9
+
+literal 0
+HcmV?d00001
+
+diff --git a/wii/meta.xml b/wii/meta.xml
+new file mode 100644
+index 0000000..c879a21
+--- /dev/null
++++ b/wii/meta.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<app version="1">
++  <name>Kon-Kon Kitsune</name>
++  <coder>Mr.Kitsune9</coder>
++  <version>1.1</version>
++  <release_date>20261227000000</release_date>
++  <short_description>Uma raposa kitsune voando pelo espaco</short_description>
++  <long_description>Kon-Kon Kitsune: uma kitsune original voando pelo espaco ao som de chiptune.
++Cruzeta: muda de estilo. 2 (Wiimote de lado): acao. + : minigame escondido.
++Classic Controller e controle de GameCube tambem funcionam. HOME sai.
++Codigo aberto: github.com/MrKitsune9/Kon-Kon-Kitsune</long_description>
++</app>
+-- 
+2.43.0
+

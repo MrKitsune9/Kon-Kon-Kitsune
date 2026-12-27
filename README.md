@@ -4,7 +4,7 @@ Uma raposa kitsune voando pelo espaço, com rastro, fundo animado e música chip
 **7 estilos**, e um **minigame escondido** (*Kitsune à Deriva*) com itens, dificuldade e
 velocidade que aumenta aos poucos. Feito por **Mr.Kitsune9**.
 
-Roda no **Windows, Linux, Android** e **PS4 (homebrew)**. Tudo é original e gerado por código:
+Roda no **Windows (de XP ao 11), Linux, macOS, Android (inclusive x86 e 32 bits), iPhone/iPad (iOS 12+), PortMaster, Nintendo Wii** e **PS4 (homebrew)**. Tudo é original e gerado por código:
 as raposas são formas desenhadas pixel a pixel, as músicas são sintetizadas em tempo real,
 e o repositório **não tem nenhum arquivo de arte ou áudio de terceiros**.
 
@@ -17,7 +17,12 @@ Na aba **[Releases](../../releases)** (cada arquivo vem com `SHA256SUMS.txt` par
 | Plataforma | Arquivo | Como usar |
 |---|---|---|
 | Windows | `Kon-Kon-Kitsune-windows.zip` | extraia tudo e abra `KonKonKitsune.exe` |
-| Android | `Kon-Kon-Kitsune-android.apk` | instale (permita "fontes desconhecidas") |
+| Windows XP / Vista / 7 | `Kon-Kon-Kitsune-windows-old.zip` | extraia e abra `KonKonKitsune-xp.exe` (32 bits, sem DLLs) |
+| macOS | `Kon-Kon-Kitsune-macos.zip` | extraia; no 1º uso clique com o botão direito > Abrir |
+| iPhone / iPad (iOS 12+) | `Kon-Kon-Kitsune-ios.ipa` | sem assinatura: instale com [AltStore](https://altstore.io) ou Sideloadly |
+| PortMaster | `Kon-Kon-Kitsune-portmaster.zip` | extraia em `/roms/ports` do portátil (aarch64); Select+Start sai |
+| Nintendo Wii | `Kon-Kon-Kitsune-wii.zip` | copie a pasta `apps` para o cartão SD e abra no Homebrew Channel |
+| Android 5.0+ | `Kon-Kon-Kitsune-android.apk` | celulares, tablets, 32 bits, x86 e emuladores; permita "fontes desconhecidas" |
 | Linux | `Kon-Kon-Kitsune-linux.tar.gz` | precisa do pacote `libsdl2` instalado |
 | PS4 | compile você mesmo (veja abaixo) | precisa de PS4 com homebrew |
 
@@ -128,6 +133,8 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 - PC e Android: versões novas. O front-end SDL foi compilado e rodou sem janela (driver dummy);
   **os controles de toque e o APK ainda precisam de teste em aparelho real**. Se algo falhar,
   abra uma [issue](../../issues) dizendo o aparelho e a versão do Android.
+- Windows antigo, macOS, iOS, PortMaster e Wii: **compilam no GitHub, mas ainda não foram testados
+  em aparelho real** (o Windows antigo só foi conferido por análise das DLLs usadas). Relatos são bem-vindos.
 
 ## Arquivos
 
@@ -136,6 +143,7 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 - `body_sprites.h`: os desenhos dos corpos, em letras (um caractere = um pixel); dá para redesenhar
 - `main_sdl.c`: Windows, Linux e Android (SDL2, teclado, controle e toque)
 - `main_ps4.c`, `ps4_video.c/.h`, `Makefile`: PS4
+- `main_win32.c`: Windows XP/Vista/7 (Win32 puro) · `main_wii.c`, `Makefile.wii`, `wii/`: Wii · `ios/`, `macos/`, `portmaster/`: pacotes dessas plataformas
 - `android/`: script e arquivos do APK · `windows/`: recurso do ícone do `.exe`
 - `test_host.c`, `Makefile.host`: testes · `tools/`: utilitários · `preview/`: imagens
 

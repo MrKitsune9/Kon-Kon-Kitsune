@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Kon-Kon Kitsune</name>
+  <coder>Mr.Kitsune9</coder>
+  <version>1.1</version>
+  <release_date>20261227000000</release_date>
+  <short_description>Uma raposa kitsune voando pelo espaco</short_description>
+  <long_description>Kon-Kon Kitsune: uma kitsune original voando pelo espaco ao som de chiptune.
+Cruzeta: muda de estilo. 2 (Wiimote de lado): acao. + : minigame escondido.
+Classic Controller e controle de GameCube tambem funcionam. HOME sai.
+Codigo aberto: github.com/MrKitsune9/Kon-Kon-Kitsune</long_description>
+</app>

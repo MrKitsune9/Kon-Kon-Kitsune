@@ -1,0 +1,28 @@
+# Kon-Kon Kitsune para Nintendo Wii (precisa do devkitPro/devkitPPC e das libs libogc, libfat, asndlib)
+#   make -f Makefile.wii          -> boot.dol
+#   make -f Makefile.wii package  -> dist/wii/apps/KonKonKitsune/ (pasta para copiar no cartao SD)
+ifeq ($(strip $(DEVKITPPC)),)
+$(error Defina DEVKITPPC (devkitPro). Ex.: export DEVKITPRO=/opt/devkitpro; export DEVKITPPC=$$DEVKITPRO/devkitPPC)
+endif
+DEVKITPRO ?= /opt/devkitpro
+CC      := $(DEVKITPPC)/bin/powerpc-eabi-gcc
+LIBOGC  := $(DEVKITPRO)/libogc
+MACHDEP := -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float
+CFLAGS  := -O2 -Wall -std=gnu99 $(MACHDEP) -I$(LIBOGC)/include -I.
+LDFLAGS := $(MACHDEP) -L$(LIBOGC)/lib/wii
+LIBS    := -lasnd -lfat -lwiiuse -lbte -logc -lm
+ELF2DOL := $(firstword $(wildcard $(DEVKITPRO)/tools/bin/elf2dol $(DEVKITPPC)/bin/elf2dol))
+
+boot.dol: boot.elf
+	$(ELF2DOL) boot.elf boot.dol
+
+boot.elf: main_wii.c kitsune_core.c kitsune_core_2.inc kitsune_text.inc body_sprites.h kitsune_core.h
+	$(CC) $(CFLAGS) -o $@ main_wii.c kitsune_core.c $(LDFLAGS) $(LIBS)
+
+package: boot.dol
+	mkdir -p dist/wii/apps/KonKonKitsune
+	cp boot.dol wii/meta.xml wii/icon.png dist/wii/apps/KonKonKitsune/
+
+clean:
+	rm -f boot.elf boot.dol
+.PHONY: package clean

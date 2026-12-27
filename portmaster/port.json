@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "konkonkitsune.zip",
+  "items": ["KonKonKitsune.sh", "konkonkitsune"],
+  "items_opt": [],
+  "attr": {
+    "title": "Kon-Kon Kitsune",
+    "porter": "Mr.Kitsune9",
+    "desc": "Uma kitsune original voando pelo espaco em chiptune, com minigame escondido, 7 estilos e segredos.",
+    "inst": "Copie a pasta para /roms/ports. Select + Start sai do jogo. O progresso fica em konkonkitsune/conf.",
+    "genres": ["arcade"],
+    "image": {},
+    "rtr": true,
+    "exp": false,
+    "arch": ["aarch64"],
+    "runtime": null,
+    "reqs": []
+  }
+}

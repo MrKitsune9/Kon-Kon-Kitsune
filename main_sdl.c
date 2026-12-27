@@ -308,9 +308,10 @@ int main(int argc, char **argv)
     }
 
     Uint32 wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
-#ifdef __ANDROID__
-    wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN;
+#if defined(__ANDROID__) || defined(__IPHONEOS__)
+    wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI;
 #endif
+    if (getenv("KF_FULLSCREEN")) wflags = SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN_DESKTOP;   /* consoles portateis (PortMaster) */
     SDL_Window *win = SDL_CreateWindow("Kon-Kon Kitsune", SDL_WINDOWPOS_CENTERED,
                                        SDL_WINDOWPOS_CENTERED, 1280, 720, wflags);
     if (!win) { fprintf(stderr, "janela: %s\n", SDL_GetError()); return 1; }
@@ -326,7 +327,7 @@ int main(int argc, char **argv)
     if (!tex) { fprintf(stderr, "textura: %s\n", SDL_GetError()); return 1; }
 
     kf_init();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__IPHONEOS__)
     cur_kind = KF_INPUT_TOUCH;               /* celular: começa com os botões de toque na tela */
     kf_set_input_kind(KF_INPUT_TOUCH);
 #endif
@@ -419,8 +420,15 @@ int main(int argc, char **argv)
                     if (!kf_in_game()) kf_toggle_credits();
                     break;
                 case SDL_CONTROLLER_BUTTON_B: do_back(); break;                /* Círculo */
-                case SDL_CONTROLLER_BUTTON_START: kf_toggle_game(); break;    /* Options */
-                case SDL_CONTROLLER_BUTTON_BACK: kf_next_language(); break;   /* Share / Select / Back */
+                case SDL_CONTROLLER_BUTTON_START:                              /* Options */
+                    if (SDL_GameControllerGetButton(SDL_GameControllerFromInstanceID(e.cbutton.which), SDL_CONTROLLER_BUTTON_BACK)) g_running = 0;   /* Select + Start sai (consoles portateis) */
+                    else kf_toggle_game();
+                    break;
+                case SDL_CONTROLLER_BUTTON_BACK:                               /* Share / Select / Back */
+                    if (SDL_GameControllerGetButton(SDL_GameControllerFromInstanceID(e.cbutton.which), SDL_CONTROLLER_BUTTON_START)) g_running = 0;
+                    else kf_next_language();
+                    break;
+                case SDL_CONTROLLER_BUTTON_GUIDE: g_running = 0; break;
                 default: break;
                 }
                 break;
