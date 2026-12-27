@@ -139,10 +139,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      # Debian bullseye = glibc antiga, para rodar em firmwares de portateis mais velhos
+      # Debian bullseye = glibc antiga, para rodar em firmwares de portateis mais velhos.
+      # O bullseye saiu do servidor principal; os pacotes agora ficam em archive.debian.org
       - run: |
           docker run --rm -v "$PWD":/src -w /src arm64v8/debian:bullseye bash -c \
-            "apt-get update && apt-get install -y gcc libsdl2-dev && gcc -O2 -Wall -Wextra -o kon-kon-kitsune main_sdl.c kitsune_core.c \$(sdl2-config --cflags --libs) -lm"
+            "printf 'deb http://archive.debian.org/debian bullseye main\n' > /etc/apt/sources.list && \
+             echo 'Acquire::Check-Valid-Until \"false\";' > /etc/apt/apt.conf.d/99archive && \
+             apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libsdl2-dev && \
+             gcc -O2 -Wall -Wextra -o kon-kon-kitsune main_sdl.c kitsune_core.c \$(sdl2-config --cflags --libs) -lm"
           G=dist/portmaster/konkonkitsune
           mkdir -p $G/conf
           cp kon-kon-kitsune $G/
