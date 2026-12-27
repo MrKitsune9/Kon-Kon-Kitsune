@@ -1,0 +1,16 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 7b86303..9da158a 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -143,9 +143,9 @@ jobs:
+       # O bullseye saiu do servidor principal; os pacotes agora ficam em archive.debian.org
+       - run: |
+           docker run --rm -v "$PWD":/src -w /src arm64v8/debian:bullseye bash -c \
+-            "printf 'deb http://archive.debian.org/debian bullseye main\n' > /etc/apt/sources.list && \
++            "printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\ndeb http://archive.debian.org/debian bullseye-updates main\n' > /etc/apt/sources.list && \
+              echo 'Acquire::Check-Valid-Until \"false\";' > /etc/apt/apt.conf.d/99archive && \
+-             apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libsdl2-dev && \
++             apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libsdl2-dev pkg-config && \
+              gcc -O2 -Wall -Wextra -o kon-kon-kitsune main_sdl.c kitsune_core.c \$(sdl2-config --cflags --libs) -lm"
+           G=dist/portmaster/konkonkitsune
+           mkdir -p $G/conf
