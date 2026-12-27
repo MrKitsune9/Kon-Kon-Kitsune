@@ -156,7 +156,19 @@ static void to_logical(SDL_Renderer *ren, SDL_Window *win, float nx, float ny, f
 {
     int w, h;
     SDL_GetWindowSize(win, &w, &h);
+#if SDL_VERSION_ATLEAST(2, 0, 18)
     SDL_RenderWindowToLogical(ren, (int)(nx * (float)w), (int)(ny * (float)h), lx, ly);
+#else
+    /* SDL antigo (ex.: 2.0.14 do Debian 11): conta a letterbox na mao */
+    int lw = 0, lh = 0;
+    SDL_RenderGetLogicalSize(ren, &lw, &lh);
+    if (lw <= 0 || lh <= 0) { *lx = nx * (float)w; *ly = ny * (float)h; return; }
+    float sc = (float)w / (float)lw, sy = (float)h / (float)lh;
+    if (sy < sc) sc = sy;
+    float ox = ((float)w - (float)lw * sc) * 0.5f, oy = ((float)h - (float)lh * sc) * 0.5f;
+    *lx = (nx * (float)w - ox) / sc;
+    *ly = (ny * (float)h - oy) / sc;
+#endif
 }
 
 static void draw_overlay(SDL_Renderer *ren, SDL_Window *win)

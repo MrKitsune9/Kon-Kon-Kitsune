@@ -112,7 +112,7 @@ jobs:
   macos:
     name: macOS
     needs: test
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: VERSION=${{ github.ref_name }} ./macos/build_macos.sh
@@ -124,7 +124,7 @@ jobs:
   ios:
     name: iPhone / iPad (iOS 12+)
     needs: test
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: BUILD=${{ github.run_number }} ./ios/build_ios.sh

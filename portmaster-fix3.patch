@@ -1,0 +1,46 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 9da158a..ac408b1 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -112,7 +112,7 @@ jobs:
+   macos:
+     name: macOS
+     needs: test
+-    runs-on: macos-14
++    runs-on: macos-latest
+     steps:
+       - uses: actions/checkout@v4
+       - run: VERSION=${{ github.ref_name }} ./macos/build_macos.sh
+@@ -124,7 +124,7 @@ jobs:
+   ios:
+     name: iPhone / iPad (iOS 12+)
+     needs: test
+-    runs-on: macos-14
++    runs-on: macos-latest
+     steps:
+       - uses: actions/checkout@v4
+       - run: BUILD=${{ github.run_number }} ./ios/build_ios.sh
+diff --git a/main_sdl.c b/main_sdl.c
+index 0e77475..bb26420 100644
+--- a/main_sdl.c
++++ b/main_sdl.c
+@@ -156,7 +156,19 @@ static void to_logical(SDL_Renderer *ren, SDL_Window *win, float nx, float ny, f
+ {
+     int w, h;
+     SDL_GetWindowSize(win, &w, &h);
++#if SDL_VERSION_ATLEAST(2, 0, 18)
+     SDL_RenderWindowToLogical(ren, (int)(nx * (float)w), (int)(ny * (float)h), lx, ly);
++#else
++    /* SDL antigo (ex.: 2.0.14 do Debian 11): conta a letterbox na mao */
++    int lw = 0, lh = 0;
++    SDL_RenderGetLogicalSize(ren, &lw, &lh);
++    if (lw <= 0 || lh <= 0) { *lx = nx * (float)w; *ly = ny * (float)h; return; }
++    float sc = (float)w / (float)lw, sy = (float)h / (float)lh;
++    if (sy < sc) sc = sy;
++    float ox = ((float)w - (float)lw * sc) * 0.5f, oy = ((float)h - (float)lh * sc) * 0.5f;
++    *lx = (nx * (float)w - ox) / sc;
++    *ly = (ny * (float)h - oy) / sc;
++#endif
+ }
+ 
+ static void draw_overlay(SDL_Renderer *ren, SDL_Window *win)
