@@ -545,6 +545,21 @@ static const int8_t BASS_OFF[6][8] = {
 };
 static const uint8_t KICK_MASK[6] = { 0x11, 0x59, 0x11, 0x55, 0x55, 0x11 };
 
+/* 5: KON POP (do Mr.Kitsune9; 64 semicolcheias a 142 BPM, em loop; notas em MIDI, 0 = pausa) */
+#define N5 64
+static const uint8_t LEAD5[N5] = {
+    76, 79, 81, 76,  79, 81, 83, 84,  83, 79, 76, 74,  76, 79, 81, 83,
+    84, 83, 81, 79,  81, 76, 79, 81,  83, 81, 79, 76,  79, 76, 74, 72,
+    81, 84, 81, 79,  81, 84, 86, 88,  86, 84, 81, 79,  76, 79, 81, 84,
+    86, 84, 83, 81,  79, 81, 83, 84,  86, 83, 79, 83,  84,  0, 79,  0,
+};
+static const uint8_t BASS5[N5] = {
+    48, 60, 48, 60,  55, 67, 55, 67,  57, 69, 57, 69,  52, 64, 52, 64,
+    53, 65, 53, 65,  48, 60, 48, 60,  53, 65, 53, 65,  55, 67, 55, 67,
+    53, 65, 53, 65,  48, 60, 48, 60,  57, 69, 57, 69,  52, 64, 52, 64,
+    53, 65, 53, 65,  53, 65, 53, 65,  55, 67, 55, 67,  55, 67, 55, 67,
+};
+
 static double note_freq(int m) { return 440.0 * pow(2.0, (m - 69) / 12.0); }
 
 void kf_audio(int16_t *out, int frames)
@@ -553,31 +568,33 @@ void kf_audio(int16_t *out, int frames)
 
     const Style *st = ST;
     const int song = G.song;      /* 0 original, 1 remix acelerado, 2 lo-fi calmo */
-    const int mel = song >= 3 ? song + 1 : st->mel;   /* músicas 3 e 4 trazem melodia própria */
+    const int mel = song == 5 ? 0 : (song >= 3 ? song + 1 : st->mel);   /* músicas 3 e 4 trazem melodia própria */
     const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0 * (song == 1 ? 0.76 : (song == 2 ? 1.38 : (song == 3 ? 0.88 : (song == 4 ? 1.18 : 1.0)))); /* colcheias */
+    const double pop_len = KF_AUDIO_RATE * 60.0 / 142.0 / 4.0;   /* musica 5: semicolcheias */
     const double lead_vol = st->wave == W_PULSE ? 0.12 : st->wave == W_TRI ? 0.20 : 0.09;
 
     for (int i = 0; i < frames; i++) {
-        double s = (double)A.n / step_len;
+        double s = (double)A.n / (song == 5 ? pop_len : step_len);
         int abs_step = (int)s;
         double frac = s - abs_step;
-        int step = abs_step % 32;
+        int step = abs_step % (song == 5 ? N5 : 32);
         int bar = step / 8;
-        double tsec = frac * step_len / KF_AUDIO_RATE;
+        double tsec = frac * (song == 5 ? pop_len : step_len) / KF_AUDIO_RATE;
         double mix = 0.0, lead_acc = 0.0;
 
         /* lead */
-        int m = LEADS[mel][step];
+        int m = song == 5 ? LEAD5[step] : LEADS[mel][step];
         if (m) {
-            A.pl += note_freq(m + st->transpose) / KF_AUDIO_RATE;
+            A.pl += note_freq(m + (song == 5 ? 0 : st->transpose)) / KF_AUDIO_RATE;
             A.pl -= floor(A.pl);
-            double env = 1.0 - frac * 0.8;
+            double env = song == 5 ? 1.0 - frac * 0.65 : 1.0 - frac * 0.8;
             if (frac > 0.9) env *= (1.0 - frac) * 10.0;
             double w;
-            if (st->wave == W_PULSE) w = A.pl < st->duty ? 1.0 : -1.0;
+            if (song == 5) w = A.pl < 0.25 ? 1.0 : -1.0;
+            else if (st->wave == W_PULSE) w = A.pl < st->duty ? 1.0 : -1.0;
             else if (st->wave == W_TRI) w = 4.0 * fabs(A.pl - 0.5) - 1.0;
             else w = 2.0 * A.pl - 1.0;
-            lead_acc += w * lead_vol * env;
+            lead_acc += w * (song == 5 ? 0.12 : lead_vol) * env;
             if (song == 1) {          /* remix: eco uma oitava acima */
                 A.p2 += note_freq(m + 12 + st->transpose) / KF_AUDIO_RATE; A.p2 -= floor(A.p2);
                 lead_acc += (A.p2 < 0.25 ? 1.0 : -1.0) * 0.035 * env;
@@ -591,7 +608,7 @@ void kf_audio(int16_t *out, int frames)
         } else mix += lead_acc;
 
         /* baixo: triangular */
-        int bm = BASS_ROOT[mel][bar] + BASS_OFF[mel][step & 7] + st->transpose;
+        int bm = song == 5 ? BASS5[step] : BASS_ROOT[mel][bar] + BASS_OFF[mel][step & 7] + st->transpose;
         A.pb += note_freq(bm) / KF_AUDIO_RATE;
         A.pb -= floor(A.pb);
         double tri_w = 4.0 * fabs(A.pb - 0.5) - 1.0;
@@ -599,7 +616,7 @@ void kf_audio(int16_t *out, int frames)
         mix += tri_w * 0.20 * benv;
 
         /* bumbo */
-        if ((KICK_MASK[mel] >> (step & 7)) & 1) {
+        if (song == 5 ? (step & 7) == 0 : ((KICK_MASK[mel] >> (step & 7)) & 1)) {
             if (tsec < 0.14) {
                 double f = 45.0 + 90.0 * exp(-tsec * 35.0);
                 A.pk += f / KF_AUDIO_RATE;
@@ -610,7 +627,7 @@ void kf_audio(int16_t *out, int frames)
         }
 
         /* chimbal nas colcheias ímpares */
-        if (((step & 1) || song == 1) && tsec < 0.04) {
+        if (((song == 5 ? (step & 3) == 2 : (step & 1)) || song == 1) && tsec < 0.04) {
             A.noise ^= A.noise << 13; A.noise ^= A.noise >> 17; A.noise ^= A.noise << 5;
             double nz = ((A.noise & 0xFFFF) / 32768.0) - 1.0;
             mix += nz * exp(-tsec * 120.0) * 0.07 * st->drums;

@@ -254,8 +254,8 @@ int main(void)
         if (!shower) FAIL("chuva de meteoros nunca veio");
         if (kf_test_stat(3) < 3) FAIL("combo nunca passou de 2");
         printf("rodada 3: ufo=%d ouro=%d chuva=%d combo=%d fase=%d\n", ufo, gold, shower, kf_test_stat(3), kf_test_stat(4));
-        for (int sg = 3; sg <= 4; sg++) {       /* musicas novas: som limpo */
-            int e2[KF_EXTRA_N] = { 0, 0, 0, 127, 0xF77, sg << 8, 0, 0 };
+        for (int sg = 3; sg <= 5; sg++) {       /* musicas novas: som limpo */
+            int e2[KF_EXTRA_N] = { 0, 0, 0, 127, 0x1F77, sg << 8, 0, 0 };
             kf_init(); kf_set_extra(e2);
             static int16_t au[48000 * 2 * 6];
             kf_audio(au, 48000 * 6);

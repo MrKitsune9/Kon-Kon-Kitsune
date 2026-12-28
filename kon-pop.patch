@@ -1,0 +1,190 @@
+diff --git a/kitsune_core.c b/kitsune_core.c
+index 51ea3b3..74b8963 100644
+--- a/kitsune_core.c
++++ b/kitsune_core.c
+@@ -545,6 +545,21 @@ static const int8_t BASS_OFF[6][8] = {
+ };
+ static const uint8_t KICK_MASK[6] = { 0x11, 0x59, 0x11, 0x55, 0x55, 0x11 };
+ 
++/* 5: KON POP (do Mr.Kitsune9; 64 semicolcheias a 142 BPM, em loop; notas em MIDI, 0 = pausa) */
++#define N5 64
++static const uint8_t LEAD5[N5] = {
++    76, 79, 81, 76,  79, 81, 83, 84,  83, 79, 76, 74,  76, 79, 81, 83,
++    84, 83, 81, 79,  81, 76, 79, 81,  83, 81, 79, 76,  79, 76, 74, 72,
++    81, 84, 81, 79,  81, 84, 86, 88,  86, 84, 81, 79,  76, 79, 81, 84,
++    86, 84, 83, 81,  79, 81, 83, 84,  86, 83, 79, 83,  84,  0, 79,  0,
++};
++static const uint8_t BASS5[N5] = {
++    48, 60, 48, 60,  55, 67, 55, 67,  57, 69, 57, 69,  52, 64, 52, 64,
++    53, 65, 53, 65,  48, 60, 48, 60,  53, 65, 53, 65,  55, 67, 55, 67,
++    53, 65, 53, 65,  48, 60, 48, 60,  57, 69, 57, 69,  52, 64, 52, 64,
++    53, 65, 53, 65,  53, 65, 53, 65,  55, 67, 55, 67,  55, 67, 55, 67,
++};
++
+ static double note_freq(int m) { return 440.0 * pow(2.0, (m - 69) / 12.0); }
+ 
+ void kf_audio(int16_t *out, int frames)
+@@ -553,31 +568,33 @@ void kf_audio(int16_t *out, int frames)
+ 
+     const Style *st = ST;
+     const int song = G.song;      /* 0 original, 1 remix acelerado, 2 lo-fi calmo */
+-    const int mel = song >= 3 ? song + 1 : st->mel;   /* músicas 3 e 4 trazem melodia própria */
++    const int mel = song == 5 ? 0 : (song >= 3 ? song + 1 : st->mel);   /* músicas 3 e 4 trazem melodia própria */
+     const double step_len = KF_AUDIO_RATE * 60.0 / st->bpm / 2.0 * (song == 1 ? 0.76 : (song == 2 ? 1.38 : (song == 3 ? 0.88 : (song == 4 ? 1.18 : 1.0)))); /* colcheias */
++    const double pop_len = KF_AUDIO_RATE * 60.0 / 142.0 / 4.0;   /* musica 5: semicolcheias */
+     const double lead_vol = st->wave == W_PULSE ? 0.12 : st->wave == W_TRI ? 0.20 : 0.09;
+ 
+     for (int i = 0; i < frames; i++) {
+-        double s = (double)A.n / step_len;
++        double s = (double)A.n / (song == 5 ? pop_len : step_len);
+         int abs_step = (int)s;
+         double frac = s - abs_step;
+-        int step = abs_step % 32;
++        int step = abs_step % (song == 5 ? N5 : 32);
+         int bar = step / 8;
+-        double tsec = frac * step_len / KF_AUDIO_RATE;
++        double tsec = frac * (song == 5 ? pop_len : step_len) / KF_AUDIO_RATE;
+         double mix = 0.0, lead_acc = 0.0;
+ 
+         /* lead */
+-        int m = LEADS[mel][step];
++        int m = song == 5 ? LEAD5[step] : LEADS[mel][step];
+         if (m) {
+-            A.pl += note_freq(m + st->transpose) / KF_AUDIO_RATE;
++            A.pl += note_freq(m + (song == 5 ? 0 : st->transpose)) / KF_AUDIO_RATE;
+             A.pl -= floor(A.pl);
+-            double env = 1.0 - frac * 0.8;
++            double env = song == 5 ? 1.0 - frac * 0.65 : 1.0 - frac * 0.8;
+             if (frac > 0.9) env *= (1.0 - frac) * 10.0;
+             double w;
+-            if (st->wave == W_PULSE) w = A.pl < st->duty ? 1.0 : -1.0;
++            if (song == 5) w = A.pl < 0.25 ? 1.0 : -1.0;
++            else if (st->wave == W_PULSE) w = A.pl < st->duty ? 1.0 : -1.0;
+             else if (st->wave == W_TRI) w = 4.0 * fabs(A.pl - 0.5) - 1.0;
+             else w = 2.0 * A.pl - 1.0;
+-            lead_acc += w * lead_vol * env;
++            lead_acc += w * (song == 5 ? 0.12 : lead_vol) * env;
+             if (song == 1) {          /* remix: eco uma oitava acima */
+                 A.p2 += note_freq(m + 12 + st->transpose) / KF_AUDIO_RATE; A.p2 -= floor(A.p2);
+                 lead_acc += (A.p2 < 0.25 ? 1.0 : -1.0) * 0.035 * env;
+@@ -591,7 +608,7 @@ void kf_audio(int16_t *out, int frames)
+         } else mix += lead_acc;
+ 
+         /* baixo: triangular */
+-        int bm = BASS_ROOT[mel][bar] + BASS_OFF[mel][step & 7] + st->transpose;
++        int bm = song == 5 ? BASS5[step] : BASS_ROOT[mel][bar] + BASS_OFF[mel][step & 7] + st->transpose;
+         A.pb += note_freq(bm) / KF_AUDIO_RATE;
+         A.pb -= floor(A.pb);
+         double tri_w = 4.0 * fabs(A.pb - 0.5) - 1.0;
+@@ -599,7 +616,7 @@ void kf_audio(int16_t *out, int frames)
+         mix += tri_w * 0.20 * benv;
+ 
+         /* bumbo */
+-        if ((KICK_MASK[mel] >> (step & 7)) & 1) {
++        if (song == 5 ? (step & 7) == 0 : ((KICK_MASK[mel] >> (step & 7)) & 1)) {
+             if (tsec < 0.14) {
+                 double f = 45.0 + 90.0 * exp(-tsec * 35.0);
+                 A.pk += f / KF_AUDIO_RATE;
+@@ -610,7 +627,7 @@ void kf_audio(int16_t *out, int frames)
+         }
+ 
+         /* chimbal nas colcheias ímpares */
+-        if (((step & 1) || song == 1) && tsec < 0.04) {
++        if (((song == 5 ? (step & 3) == 2 : (step & 1)) || song == 1) && tsec < 0.04) {
+             A.noise ^= A.noise << 13; A.noise ^= A.noise >> 17; A.noise ^= A.noise << 5;
+             double nz = ((A.noise & 0xFFFF) / 32768.0) - 1.0;
+             mix += nz * exp(-tsec * 120.0) * 0.07 * st->drums;
+diff --git a/kitsune_core_2.inc b/kitsune_core_2.inc
+index 1c82115..49dc822 100644
+--- a/kitsune_core_2.inc
++++ b/kitsune_core_2.inc
+@@ -121,7 +121,7 @@ static void toast(int a, int b, int arg, float secs);
+ enum { ROW_SKIN, ROW_TRAIL, ROW_SONG, NROWS };
+ #define N_SKIN 4
+ #define N_TRAIL 5      /* 0 do estilo, 1 sakura, 2 onigiri/dango, 3 binario, 4 1 milhao */
+-#define N_SONG 5
++#define N_SONG 6
+ static const int ROW_N[NROWS] = { N_SKIN, N_TRAIL, N_SONG };
+ 
+ static int cos_bit(int row, int i)
+@@ -167,6 +167,7 @@ static void cos_check(void)
+     if ((G.flags & F_CALM) || G.hi >= 1200) cos_unlock(ROW_SONG, 2, T_SG2);
+     if (kf_secrets_found() >= 6) cos_unlock(ROW_SONG, 3, T_SG3);
+     if (G.hi >= 1650) cos_unlock(ROW_SONG, 4, T_SG4);
++    if (G.plays >= 10) cos_unlock(ROW_SONG, 5, T_SG5);
+ }
+ 
+ /* aviso no meio da tela: duas linhas de texto (b = -1 não tem 2a linha); arg 0/1 preenche o %s com DESLIGADO/LIGADO */
+diff --git a/kitsune_text.inc b/kitsune_text.inc
+index 88ff9ab..690a7c3 100644
+--- a/kitsune_text.inc
++++ b/kitsune_text.inc
+@@ -28,7 +28,7 @@ enum {
+     T_TOAST_STORM, T_VIR_TITLE, T_VIR_1, T_VIR_2, T_VIR_3, T_VIR_4, T_VIR_BACK, T_BARK, T_SHOWER, T_COMBO,
+     T_UNLOCKED, T_MENU, T_ROW0, T_ROW1, T_ROW2, T_SK0,
+     T_SK1, T_SK2, T_SK3, T_TR0, T_TR1, T_TR2, T_TR3,
+-    T_TR4, T_SG0, T_SG1, T_SG2, T_SG3, T_SG4, T_MENU_HINT, T_MENU_HINT_TOUCH,
++    T_TR4, T_SG0, T_SG1, T_SG2, T_SG3, T_SG4, T_SG5, T_MENU_HINT, T_MENU_HINT_TOUCH,
+     T_COUNT
+ };
+ 
+@@ -82,7 +82,7 @@ static const char *const TXT[LANG_COUNT][T_COUNT] = {
+         [T_VIR_4] = "NOVE CAUDAS DETECTADAS.",
+         [T_VIR_BACK] = "%s CONTINUAR",
+         [T_BARK] = "KON!",
+-        [T_SG3] = "FESTA", [T_SG4] = "ESPACO", [T_SHOWER] = "CHUVA DE METEOROS!", [T_COMBO] = "COMBO X%d",
++        [T_SG3] = "FESTA", [T_SG4] = "ESPACO", [T_SG5] = "KON POP", [T_SHOWER] = "CHUVA DE METEOROS!", [T_COMBO] = "COMBO X%d",
+         [T_UNLOCKED] = "DESBLOQUEADO!",
+         [T_MENU] = "PERSONALIZAR",
+         [T_ROW0] = "RAPOSA",
+@@ -152,7 +152,7 @@ static const char *const TXT[LANG_COUNT][T_COUNT] = {
+         [T_VIR_4] = "NINE TAILS DETECTED.",
+         [T_VIR_BACK] = "%s CONTINUE",
+         [T_BARK] = "KON!",
+-        [T_SG3] = "PARTY", [T_SG4] = "SPACE", [T_SHOWER] = "METEOR SHOWER!", [T_COMBO] = "COMBO X%d",
++        [T_SG3] = "PARTY", [T_SG4] = "SPACE", [T_SG5] = "KON POP", [T_SHOWER] = "METEOR SHOWER!", [T_COMBO] = "COMBO X%d",
+         [T_UNLOCKED] = "UNLOCKED!",
+         [T_MENU] = "CUSTOMIZE",
+         [T_ROW0] = "FOX",
+@@ -222,7 +222,7 @@ static const char *const TXT[LANG_COUNT][T_COUNT] = {
+         [T_VIR_4] = "NUEVE COLAS DETECTADAS.",
+         [T_VIR_BACK] = "%s CONTINUAR",
+         [T_BARK] = "KON!",
+-        [T_SG3] = "FIESTA", [T_SG4] = "ESPACIO", [T_SHOWER] = "LLUVIA DE METEORITOS!", [T_COMBO] = "COMBO X%d",
++        [T_SG3] = "FIESTA", [T_SG4] = "ESPACIO", [T_SG5] = "KON POP", [T_SHOWER] = "LLUVIA DE METEORITOS!", [T_COMBO] = "COMBO X%d",
+         [T_UNLOCKED] = "DESBLOQUEADO!",
+         [T_MENU] = "PERSONALIZAR",
+         [T_ROW0] = "ZORRA",
+@@ -292,7 +292,7 @@ static const char *const TXT[LANG_COUNT][T_COUNT] = {
+         [T_VIR_4] = "NEUF QUEUES DETECTEES.",
+         [T_VIR_BACK] = "%s CONTINUER",
+         [T_BARK] = "KON!",
+-        [T_SG3] = "FETE", [T_SG4] = "ESPACE", [T_SHOWER] = "PLUIE DE METEORES!", [T_COMBO] = "COMBO X%d",
++        [T_SG3] = "FETE", [T_SG4] = "ESPACE", [T_SG5] = "KON POP", [T_SHOWER] = "PLUIE DE METEORES!", [T_COMBO] = "COMBO X%d",
+         [T_UNLOCKED] = "DEBLOQUE!",
+         [T_MENU] = "PERSONNALISER",
+         [T_ROW0] = "RENARD",
+@@ -362,7 +362,7 @@ static const char *const TXT[LANG_COUNT][T_COUNT] = {
+         [T_VIR_4] = "KON KON KON KON.",
+         [T_VIR_BACK] = "%s KON",
+         [T_BARK] = "KON KON!",
+-        [T_SG3] = "KON KON", [T_SG4] = "KON-KON", [T_SHOWER] = "KON KON KON!", [T_COMBO] = "KON X%d",
++        [T_SG3] = "KON KON", [T_SG4] = "KON-KON", [T_SG5] = "KON POP", [T_SHOWER] = "KON KON KON!", [T_COMBO] = "KON X%d",
+         [T_UNLOCKED] = "KON!",
+         [T_MENU] = "KON KON",
+         [T_ROW0] = "KON",
+diff --git a/test_host.c b/test_host.c
+index 0bd0178..e7e409e 100644
+--- a/test_host.c
++++ b/test_host.c
+@@ -254,8 +254,8 @@ int main(void)
+         if (!shower) FAIL("chuva de meteoros nunca veio");
+         if (kf_test_stat(3) < 3) FAIL("combo nunca passou de 2");
+         printf("rodada 3: ufo=%d ouro=%d chuva=%d combo=%d fase=%d\n", ufo, gold, shower, kf_test_stat(3), kf_test_stat(4));
+-        for (int sg = 3; sg <= 4; sg++) {       /* musicas novas: som limpo */
+-            int e2[KF_EXTRA_N] = { 0, 0, 0, 127, 0xF77, sg << 8, 0, 0 };
++        for (int sg = 3; sg <= 5; sg++) {       /* musicas novas: som limpo */
++            int e2[KF_EXTRA_N] = { 0, 0, 0, 127, 0x1F77, sg << 8, 0, 0 };
+             kf_init(); kf_set_extra(e2);
+             static int16_t au[48000 * 2 * 6];
+             kf_audio(au, 48000 * 6);

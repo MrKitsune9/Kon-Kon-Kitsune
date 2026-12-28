@@ -121,7 +121,7 @@ static void toast(int a, int b, int arg, float secs);
 enum { ROW_SKIN, ROW_TRAIL, ROW_SONG, NROWS };
 #define N_SKIN 4
 #define N_TRAIL 5      /* 0 do estilo, 1 sakura, 2 onigiri/dango, 3 binario, 4 1 milhao */
-#define N_SONG 5
+#define N_SONG 6
 static const int ROW_N[NROWS] = { N_SKIN, N_TRAIL, N_SONG };
 
 static int cos_bit(int row, int i)
@@ -167,6 +167,7 @@ static void cos_check(void)
     if ((G.flags & F_CALM) || G.hi >= 1200) cos_unlock(ROW_SONG, 2, T_SG2);
     if (kf_secrets_found() >= 6) cos_unlock(ROW_SONG, 3, T_SG3);
     if (G.hi >= 1650) cos_unlock(ROW_SONG, 4, T_SG4);
+    if (G.plays >= 10) cos_unlock(ROW_SONG, 5, T_SG5);
 }
 
 /* aviso no meio da tela: duas linhas de texto (b = -1 não tem 2a linha); arg 0/1 preenche o %s com DESLIGADO/LIGADO */
