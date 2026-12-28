@@ -49,7 +49,7 @@ O contorno escuro é feito sozinho.
 
 ## Controles
 
-| Ação | Teclado | Controle (PS4 / Xbox) | Toque (Android) |
+| Ação | Teclado | Controle (PS4 / Xbox) | Toque (celular) |
 |---|---|---|---|
 | Próximo / anterior estilo | Z ou setas ←→ · E / Q | X ou R1 / L1 | tocar na tela · botões `<` `>` |
 | Pausa | C | Quadrado | botão de pausa |
@@ -70,7 +70,11 @@ aparecem A, B, X e Y, e no celular os botões de toque. Ao trocar de aparelho, a
 botão de idioma troca). Os textos ficam em `kitsune_text.inc`, uma linha por texto: é só copiar uma
 coluna e traduzir para adicionar outro idioma.
 
-Os recordes (um por dificuldade) e o idioma são salvos no PC e no Android.
+**Wii:** Wiimote na horizontal (D-pad move, 2 = ação), Classic Controller ou controle de GameCube; HOME sai.
+**PortMaster:** Select + Start sai do jogo. **iPhone/iPad e Android:** controles na tela, em modo paisagem.
+
+Os recordes (um por dificuldade) e o idioma são salvos em todas as plataformas: pasta de dados do usuário no PC e no celular,
+`/data` no PS4, `%APPDATA%\KonKonKitsune` no Windows antigo e o cartão SD no Wii (`apps/KonKonKitsune/save.txt`).
 
 ## Minigame escondido: Kitsune à Deriva
 
@@ -84,7 +88,7 @@ obstáculos e a frequência dos itens (tabela `DIFS` em `kitsune_core.c`).
 O app tem segredos escondidos (coroa dourada, telas falsas, clima, modos secretos...). A dica é só: **fuce tudo**. 🦊
 No minigame, a partir de certas fases aparecem discos voadores, estrelas douradas, combos e chuvas de meteoros.
 Tem um **Hall da Fama** nos créditos (aperte o botão de estilo/L1/R1 dentro dos créditos) que conta quantos você já achou.
-Nos créditos também tem uma página de **personalizar** (raposas, rastros e músicas que você vai desbloqueando jogando e explorando).
+Nos créditos também tem uma página de **personalizar** (raposas, rastros e **6 músicas** que você vai desbloqueando jogando e explorando).
 O progresso (recordes, segredos, cosméticos, partidas) é salvo automaticamente em todas as plataformas.
 
 ## Compilar
@@ -110,8 +114,21 @@ gcc -O2 -I$S/include -I$S/include/SDL2 -o KonKonKitsune.exe main_sdl.c kitsune_c
 cp $S/bin/SDL2.dll .
 ```
 
+**Windows XP / Vista / 7 (32 bits):** em Linux/WSL2, `sudo apt install gcc-mingw-w64-i686` e use o comando do job
+`windows-old` em `.github/workflows/build.yml` (usa `main_win32.c`, Win32 puro, sem SDL).
+
 **Android:** `./android/build_apk.sh` (precisa de JDK 17 e do Android SDK/NDK; no GitHub Actions
-já vem tudo pronto). Ele baixa o SDL2, monta o projeto e gera `dist/Kon-Kon-Kitsune-android.apk`.
+já vem tudo pronto). Ele baixa o SDL2, monta o projeto e gera `dist/Kon-Kon-Kitsune-android.apk`
+(ARM 32/64 bits e x86/x86_64).
+
+**macOS e iPhone/iPad:** só em um Mac com Xcode: `./macos/build_macos.sh` e `./ios/build_ios.sh`
+(geram `dist/Kon-Kon-Kitsune-macos.zip` e `dist/Kon-Kon-Kitsune-ios.ipa`, este sem assinatura).
+
+**Wii:** com o [devkitPro](https://devkitpro.org) (devkitPPC + libogc): `make -f Makefile.wii package`
+gera `dist/wii/apps/KonKonKitsune/`.
+
+**PortMaster:** `gcc -O2 -o kon-kon-kitsune main_sdl.c kitsune_core.c $(sdl2-config --cflags --libs) -lm`
+em um Linux aarch64 e copie junto com os arquivos de `portmaster/` (veja o job `portmaster` do workflow).
 
 **PS4 (OpenOrbis + pacbrew):**
 ```
@@ -129,19 +146,18 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 
 - Núcleo: compila sem avisos, gera os 7 estilos e confere o áudio (sem clipar); o minigame joga
   sozinho com AddressSanitizer e UBSan sem erros. Testes rodam a cada commit no GitHub Actions.
-- PS4: o app abre, mostra o vídeo e toca a música (testado pelo autor num PS4 real).
-- PC e Android: versões novas. O front-end SDL foi compilado e rodou sem janela (driver dummy);
-  **os controles de toque e o APK ainda precisam de teste em aparelho real**. Se algo falhar,
-  abra uma [issue](../../issues) dizendo o aparelho e a versão do Android.
-- Windows antigo, macOS, iOS, PortMaster e Wii: **compilam no GitHub, mas ainda não foram testados
-  em aparelho real** (o Windows antigo só foi conferido por análise das DLLs usadas). Relatos são bem-vindos.
+- PS4: roda num PS4 real (testado pelo autor), com vídeo, som e o minigame.
+- Windows: o jogo abriu num Windows 7 (bem modificado) do autor.
+- Android, Linux, macOS, Windows antigo (XP/Vista/7), iPhone/iPad, PortMaster e Wii: **compilam no
+  GitHub, mas ainda precisam de teste em aparelho real** (o Windows antigo só foi conferido por análise
+  das DLLs que usa). Se algo falhar, abra uma [issue](../../issues) dizendo o aparelho e a versão do sistema.
 
 ## Arquivos
 
 - `kitsune_core.c/.h` + `kitsune_core_2.inc`: raposa, estilos, música, cenário, minigame e desenho (não depende de plataforma; o `.inc` é a segunda metade do mesmo arquivo)
 - `kitsune_text.inc`: todos os textos da tela (idiomas) e os nomes dos botões de cada aparelho
 - `body_sprites.h`: os desenhos dos corpos, em letras (um caractere = um pixel); dá para redesenhar
-- `main_sdl.c`: Windows, Linux e Android (SDL2, teclado, controle e toque)
+- `main_sdl.c`: Windows, Linux, macOS, Android, iPhone/iPad e PortMaster (SDL2, teclado, controle e toque)
 - `main_ps4.c`, `ps4_video.c/.h`, `Makefile`: PS4
 - `main_win32.c`: Windows XP/Vista/7 (Win32 puro) · `main_wii.c`, `Makefile.wii`, `wii/`: Wii · `ios/`, `macos/`, `portmaster/`: pacotes dessas plataformas
 - `android/`: script e arquivos do APK · `windows/`: recurso do ícone do `.exe`
@@ -149,11 +165,12 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 
 ## Créditos e aviso
 
-Raposas, músicas e código: **Mr.Kitsune9**, com ideias e ajuda de **Gemini**, **ChatGPT** e **Claude** (a melodia "KON POP" foi escrita com o Gemini). Inspirado no clima dos memes de bichinhos voadores
+Raposas, músicas e código: **Mr.Kitsune9**, com ideias e ajuda de **Gemini**, **ChatGPT** e **Claude**
+(a melodia "KON POP" foi escrita com o Gemini). Inspirado no clima dos memes de bichinhos voadores
 pelo espaço; este projeto **não usa nenhum personagem, arte ou música deles** e não tem
 ligação com seus criadores. O PS4 aparece aqui apenas como plataforma de homebrew; este
 projeto não é afiliado nem endossado pela Sony. O app usa [SDL2](https://libsdl.org) (licença zlib) nas
-versões de PC e Android.
+versões de PC, Mac, celular e PortMaster.
 
 Código sob a licença [MIT](LICENSE).
 
