@@ -149,7 +149,7 @@ No PS4 o app não usa SDL: `main_ps4.c` lê o controle (`scePad`) e toca o som (
 
 ## Créditos e aviso
 
-Raposas, músicas e código: **Mr.Kitsune9**. Inspirado no clima dos memes de bichinhos voadores
+Raposas, músicas e código: **Mr.Kitsune9**, com ideias e ajuda de **Gemini**, **ChatGPT** e **Claude** (a melodia "KON POP" foi escrita com o Gemini). Inspirado no clima dos memes de bichinhos voadores
 pelo espaço; este projeto **não usa nenhum personagem, arte ou música deles** e não tem
 ligação com seus criadores. O PS4 aparece aqui apenas como plataforma de homebrew; este
 projeto não é afiliado nem endossado pela Sony. O app usa [SDL2](https://libsdl.org) (licença zlib) nas
