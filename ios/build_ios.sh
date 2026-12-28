@@ -18,7 +18,7 @@ SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 APP="$W/Payload/KonKonKitsune.app"; mkdir -p "$APP"
 xcrun --sdk iphoneos clang -O2 -arch arm64 -miphoneos-version-min=12.0 -isysroot "$SDK" -ObjC \
   -I"$W/sdl/include/SDL2" -I"$ROOT" -o "$APP/KonKonKitsune" "$ROOT/main_sdl.c" "$ROOT/kitsune_core.c" \
-  "$W/sdl/lib/libSDL2.a" \
+  "$W/sdl/lib/libSDL2main.a" "$W/sdl/lib/libSDL2.a" \
   -framework AudioToolbox -framework AVFoundation -framework CoreAudio -framework CoreBluetooth -framework CoreFoundation \
   -framework CoreGraphics -framework CoreMotion -framework Foundation -framework GameController -framework ImageIO \
   -framework Metal -framework MobileCoreServices -framework OpenGLES -framework QuartzCore -framework UIKit \
