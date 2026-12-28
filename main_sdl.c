@@ -152,23 +152,29 @@ static int btn_hit(int b, float lx, float ly)
     return lx >= BX[b] - 4 && lx <= BX[b] + BW_ + 4 && ly >= BY - 4 && ly <= BY + BH_ + 4;
 }
 
+/* janela (pixels) -> coordenadas logicas; SDL < 2.0.18 (ex.: Debian 11) nao tem SDL_RenderWindowToLogical */
+static void win_to_logical(SDL_Renderer *ren, float px, float py, float *lx, float *ly)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    SDL_RenderWindowToLogical(ren, (int)px, (int)py, lx, ly);
+#else
+    int w = 0, h = 0, lw = 0, lh = 0;
+    SDL_GetRendererOutputSize(ren, &w, &h);
+    SDL_RenderGetLogicalSize(ren, &lw, &lh);
+    if (lw <= 0 || lh <= 0 || w <= 0 || h <= 0) { *lx = px; *ly = py; return; }
+    float sc = (float)w / (float)lw, sy = (float)h / (float)lh;
+    if (sy < sc) sc = sy;
+    float ox = ((float)w - (float)lw * sc) * 0.5f, oy = ((float)h - (float)lh * sc) * 0.5f;
+    *lx = (px - ox) / sc;
+    *ly = (py - oy) / sc;
+#endif
+}
+
 static void to_logical(SDL_Renderer *ren, SDL_Window *win, float nx, float ny, float *lx, float *ly)
 {
     int w, h;
     SDL_GetWindowSize(win, &w, &h);
-#if SDL_VERSION_ATLEAST(2, 0, 18)
-    SDL_RenderWindowToLogical(ren, (int)(nx * (float)w), (int)(ny * (float)h), lx, ly);
-#else
-    /* SDL antigo (ex.: 2.0.14 do Debian 11): conta a letterbox na mao */
-    int lw = 0, lh = 0;
-    SDL_RenderGetLogicalSize(ren, &lw, &lh);
-    if (lw <= 0 || lh <= 0) { *lx = nx * (float)w; *ly = ny * (float)h; return; }
-    float sc = (float)w / (float)lw, sy = (float)h / (float)lh;
-    if (sy < sc) sc = sy;
-    float ox = ((float)w - (float)lw * sc) * 0.5f, oy = ((float)h - (float)lh * sc) * 0.5f;
-    *lx = (nx * (float)w - ox) / sc;
-    *ly = (ny * (float)h - oy) / sc;
-#endif
+    win_to_logical(ren, (float)(int)(nx * (float)w), (float)(int)(ny * (float)h), lx, ly);
 }
 
 static void draw_overlay(SDL_Renderer *ren, SDL_Window *win)
@@ -193,11 +199,11 @@ static void draw_overlay(SDL_Renderer *ren, SDL_Window *win)
         int w, h;
         SDL_GetWindowSize(win, &w, &h);
         float bx, by, kx, ky;
-        SDL_RenderWindowToLogical(ren, (int)stick_x0, (int)stick_y0, &bx, &by);
+        win_to_logical(ren, stick_x0, stick_y0, &bx, &by);
         float dx = stick_x - stick_x0, dy = stick_y - stick_y0;
         float R = 0.12f * (float)h, m = sqrtf(dx * dx + dy * dy);
         if (m > R) { dx *= R / m; dy *= R / m; }
-        SDL_RenderWindowToLogical(ren, (int)(stick_x0 + dx), (int)(stick_y0 + dy), &kx, &ky);
+        win_to_logical(ren, stick_x0 + dx, stick_y0 + dy, &kx, &ky);
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 45);
         SDL_Rect base = { (int)bx - 12, (int)by - 12, 24, 24 };
         SDL_RenderFillRect(ren, &base);
